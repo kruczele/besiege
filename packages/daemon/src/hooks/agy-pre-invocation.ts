@@ -1,18 +1,48 @@
 // Antigravity (agy) PreInvocation hook entrypoint — agy's closest analog to
-// Claude Code's SessionStart. agy has no additionalContext-style output;
-// content is injected via injectSteps/ephemeralMessage instead (both
-// confirmed as literal strings in the agy binary — Claude's own field
-// names, additionalContext/hookSpecificOutput, are not present in it, so
-// this is not the same contract, just an equivalent one). Only acts on a
-// conversation's first invocation so config isn't re-injected every turn —
-// the exact starting value of invocationNum (0 or 1) is a guess pending a
-// live test; adjust here if the first real run shows it's off by one.
+// Claude Code's SessionStart, injecting via injectSteps/ephemeralMessage.
+// Despite the name, an ephemeralMessage persists in the conversation, while
+// PreInvocation fires before every model call and invocationNum restarts at 0
+// each user turn. So the transcript, not invocationNum, decides whether the
+// rules still need injecting.
 // Fails open: any error here must never block a turn from proceeding.
+import { readFile } from "node:fs/promises";
 import { getJson, postJson, readStdin } from "./client.js";
 
 interface AgyPreInvocationInput {
   invocationNum?: number;
   workspacePaths?: string[];
+  transcriptPath?: string;
+}
+
+interface AgyTranscriptStep {
+  source?: string;
+  type?: string;
+  content?: string;
+}
+
+// A CHECKPOINT step is agy's compaction marker: anything before it has been
+// summarized away, so rules injected earlier no longer count.
+async function isAlreadyInjected(input: AgyPreInvocationInput, context: string): Promise<boolean> {
+  let transcript: string;
+  try {
+    if (!input.transcriptPath) throw new Error("no transcript path");
+    transcript = await readFile(input.transcriptPath, "utf8");
+  } catch {
+    return (input.invocationNum ?? 0) > 0;
+  }
+
+  let injected = false;
+  for (const line of transcript.split("\n")) {
+    let step: AgyTranscriptStep;
+    try {
+      step = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (step.type === "CHECKPOINT") injected = false;
+    else if (step.source === "SYSTEM_SDK" && step.content?.includes(context)) injected = true;
+  }
+  return injected;
 }
 
 async function main() {
@@ -34,13 +64,6 @@ async function main() {
     return;
   }
 
-  // Whether invocationNum starts at 0 or 1 is unconfirmed, so treat either
-  // as "first turn" and only skip once it's unambiguously past both.
-  if (input.invocationNum !== undefined && input.invocationNum > 1) {
-    console.log("{}");
-    return;
-  }
-
   const cwd = input.workspacePaths?.[0];
   if (!cwd) {
     console.log("{}");
@@ -52,7 +75,7 @@ async function main() {
     const { context } = await getJson<{ context: string }>(
       `/config/resolve?cwd=${encodeURIComponent(cwd)}&besiegeSession=${besiegeSession}`,
     );
-    if (!context) {
+    if (!context || (await isAlreadyInjected(input, context))) {
       console.log("{}");
       return;
     }

@@ -237,7 +237,9 @@ confirmed contract.
 
 Add to `~/.gemini/config/hooks.json` (global; `<workspace>/.agents/hooks.json`
 for a single project) — merge into it rather than overwriting, if it
-already has other named hooks:
+already has other named hooks. The paths are absolute and specific to each
+machine: if you copy this file between machines, update them, because agy only
+logs a hook that fails to start (`~/.gemini/antigravity-cli/cli.log`):
 
 ```json
 {
@@ -249,10 +251,12 @@ already has other named hooks:
 ```
 
 - `agy-pre-invocation.js` — agy's closest analog to `session-start.js`.
-  Only acts on a conversation's first invocation (guessed from
-  `invocationNum`, since agy has no dedicated session-start event of its
-  own), resolves `workspacePaths[0]` against `config_rules`, and emits
+  Resolves `workspacePaths[0]` against `config_rules` and emits
   `injectSteps: [{ ephemeralMessage }]` instead of `additionalContext`.
+  `PreInvocation` fires before every model call, so the hook reads
+  `transcriptPath` and injects only when the current rules are not already
+  there. Rules are injected again after agy compacts the conversation (a
+  `CHECKPOINT` step) or when the matching rules change.
 - `agy-stop.js` — agy's closest analog to `notification.js`. agy's `Stop`
   event has no confirmed "genuinely idle vs. mid-turn" discriminator (a
   `fullyIdle`-style field some third-party docs claimed does not appear
