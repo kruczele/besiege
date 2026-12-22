@@ -78,6 +78,17 @@ export interface TerminalSession {
   fleetPlaced: boolean;
 }
 
+// Mirrored from the daemon's activity.ts, which derives it from heartbeats.
+export type Activity = "starting" | "working" | "waiting" | "idle" | "unknown" | "exited";
+
+// One row of GET /terminal-sessions: every active session, across campaigns.
+export interface SessionOverview extends TerminalSession {
+  campaignName: string;
+  campaignArchived: boolean;
+  activity: Activity;
+  lastOutputAt: string | null;
+}
+
 // A hand-edited YAML config (agents.default.yaml + agents.local.yaml), not a
 // database table — read-only from the GUI's perspective, no id/createdAt.
 export interface AgentAdapter {

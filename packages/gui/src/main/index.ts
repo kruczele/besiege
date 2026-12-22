@@ -37,6 +37,7 @@ import {
   fetchTasks,
   getTerminalByAgentSession,
   killTerminal,
+  listAllSessions,
   listTerminals,
   releasePrClaim,
   retireTask,
@@ -114,6 +115,7 @@ function createWindow(): void {
     title: "Besiege",
     icon,
     frame: false,
+    backgroundColor: "#101213",
     webPreferences: {
       preload: join(__dirname, "../preload/index.js"),
       contextIsolation: true,
@@ -218,6 +220,7 @@ daemonHandle("tasks:delete", (campaignId: number, stepId: number, taskId: number
 
 daemonHandle("claims:release", (prId: number) => releasePrClaim(prId));
 
+daemonHandle("terminals:list-all", () => listAllSessions());
 daemonHandle("terminals:list", (campaignId: number) => listTerminals(campaignId));
 daemonHandle(
   "terminals:create",
