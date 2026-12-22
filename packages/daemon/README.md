@@ -213,6 +213,19 @@ seconds, and a program that works without printing looks `idle`.
 `?status=exited` or `?status=all` includes ended sessions; `limit` defaults to
 200.
 
+## Waiting for something to happen
+
+`GET /events` is a server-sent event stream, so a client can sleep instead of
+polling. One event exists so far:
+
+- `interaction`, `{"at": "<ISO time>"}`: a person typed or clicked in a session,
+  on any host and from any machine. The latest one is sent on connect, new ones
+  within a heartbeat (5 seconds). Replies the terminal itself sends, such as
+  cursor position or focus reports, don't count.
+
+Events aren't stored, so a client that was away should read the current state
+after connecting.
+
 ## Wiring Claude Code hooks
 
 Config injection and the notification inbox are both driven by Claude

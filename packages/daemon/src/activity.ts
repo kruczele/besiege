@@ -27,10 +27,31 @@ interface Seen {
 
 const seen = new Map<string, Seen>();
 
+// Each heartbeat recomputes the time of the same keystroke with a little
+// network jitter; only a clearly later one is a new interaction.
+const JITTER_MS = 1000;
+let lastInteractionAt: number | null = null;
+const listeners = new Set<(at: number) => void>();
+
+export const lastInteraction = () => lastInteractionAt;
+
+export function onInteraction(listener: (at: number) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function noteInteraction(at: number): void {
+  if (lastInteractionAt !== null && at <= lastInteractionAt + JITTER_MS) return;
+  lastInteractionAt = at;
+  for (const listener of listeners) listener(at);
+}
+
 export function recordActivity(hb: Heartbeat, now = Date.now()): void {
   for (const [execId, s] of seen) if (s.hostId === hb.hostId) seen.delete(execId);
   for (const exec of hb.execs) {
-    if (exec.status !== "active" || exec.silentMs === undefined) continue;
+    if (exec.status !== "active") continue;
+    if (typeof exec.inputAgoMs === "number") noteInteraction(now - exec.inputAgoMs);
+    if (exec.silentMs === undefined) continue;
     seen.set(exec.execId, { hostId: hb.hostId, heardAt: now, lastOutputAt: now - exec.silentMs });
   }
 }

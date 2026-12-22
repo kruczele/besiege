@@ -12,6 +12,7 @@ import { registerFailureRoutes } from "./routes/failures.js";
 import { registerTerminalRoutes } from "./routes/terminals.js";
 import { registerAgentRoutes } from "./routes/agents.js";
 import { registerLayoutRoutes } from "./routes/layouts.js";
+import { registerEventRoutes } from "./routes/events.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerExecRoutes } from "./routes/exec.js";
 import { registerFleetRoutes } from "./routes/fleet.js";
@@ -98,6 +99,7 @@ export async function buildServer(
   registerFileRoutes(app);
   registerFleetRoutes(app, db);
   registerTunnelRoutes(app);
+  registerEventRoutes(app);
 
   return app;
 }
