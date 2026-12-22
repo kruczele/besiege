@@ -189,6 +189,30 @@ What isn't built yet (phone access, moving sessions between hosts,
 sharing one session between several viewers, and more) is tracked in
 [`docs/fleet-roadmap.md`](../../docs/fleet-roadmap.md).
 
+## Seeing what every session is doing
+
+`GET /terminal-sessions` lists sessions across all campaigns and hosts, each
+with its campaign, open notification, last `report_status` summary and an
+`activity`:
+
+| `activity` | Meaning |
+|---|---|
+| `starting` | still being placed on a host |
+| `working` | printed something in the last 10 seconds |
+| `waiting` | quiet, with an open notification the agent raised |
+| `idle` | quiet, nothing open |
+| `unknown` | its host hasn't reported in 15 seconds, or runs an older daemon |
+| `exited` | the process ended |
+
+Activity comes from terminal output carried in heartbeats, so it works for any
+agent without hooks: agent TUIs animate while they work and go silent when they
+stop. Output within a second of a viewer typing or resizing is ignored. It is
+an estimate: a stray redraw can show an idle session as `working` for up to 10
+seconds, and a program that works without printing looks `idle`.
+
+`?status=exited` or `?status=all` includes ended sessions; `limit` defaults to
+200.
+
 ## Wiring Claude Code hooks
 
 Config injection and the notification inbox are both driven by Claude
