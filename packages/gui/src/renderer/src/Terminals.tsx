@@ -7,6 +7,7 @@ import "@xterm/xterm/css/xterm.css";
 import { Copy, GripVertical, LayoutGrid, PanelBottomOpen, PanelRightOpen, Plus, X } from "lucide-react";
 import type {
   ActiveClaim,
+  Activity,
   AgentAdapter,
   Campaign,
   PaneEditor,
@@ -30,6 +31,9 @@ import {
   type DropEdge,
 } from "./pane-tree.js";
 import FileBrowser from "./FileBrowser.js";
+import { mostUrgent } from "./sessions.js";
+import { MONO_FONT, terminalTheme } from "./theme.js";
+import { ActivityDot, EmptyState } from "./ui.js";
 
 const POLL_SESSIONS = 3000;
 
@@ -83,8 +87,8 @@ function createCachedTerminal(id: number): CachedTerminal {
     fontSize: 13,
     // The default (courier) lacks block-element glyphs like ▀ ▄ (agy's logo),
     // so they fall back to a font with a different advance and misalign.
-    fontFamily: 'Menlo, "SF Mono", Monaco, Consolas, "DejaVu Sans Mono", monospace',
-    theme: { background: "#1b1e27", foreground: "#e7e8ed" },
+    fontFamily: MONO_FONT,
+    theme: terminalTheme,
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
@@ -272,6 +276,7 @@ function PaneLauncher({
 
   return (
     <div className="pane-launcher">
+      {!resume && !browsing && <EmptyState title="Ready when you are" />}
       {resume && (
         <div className="pane-launcher-resume">
           <button className="pane-launcher-resume-btn" onClick={resume.onResume}>
@@ -511,6 +516,7 @@ function PaneView({
   defaultDir,
   claimsBySessionId,
   statusBySessionId,
+  activityById,
   activePaneId,
   dnd,
   onTitle,
@@ -536,6 +542,8 @@ function PaneView({
   claimsBySessionId: Record<string, ActiveClaim[]>;
   // Newest-first report_status updates, keyed the same way.
   statusBySessionId: Record<string, StatusUpdate[]>;
+  // Keyed by terminal id. Empty when the daemon predates /terminal-sessions.
+  activityById: Record<number, Activity>;
   activePaneId: string | null;
   dnd: PaneDnd | null;
   onTitle: (id: number, title: string) => void;
@@ -565,6 +573,7 @@ function PaneView({
         defaultDir={defaultDir}
         claimsBySessionId={claimsBySessionId}
         statusBySessionId={statusBySessionId}
+        activityById={activityById}
         activePaneId={activePaneId}
         dnd={dnd}
         onTitle={onTitle}
@@ -588,8 +597,13 @@ function PaneView({
   const paneStatus = session?.agentSessionId != null ? statusBySessionId[session.agentSessionId] ?? [] : [];
   const pinnedClaims = session?.agentSessionId != null ? claimsBySessionId[session.agentSessionId] ?? [] : [];
 
+  const activity = session && !isExited ? activityById[session.id] : undefined;
+
   return (
-    <div className={`terminal-grid-pane ${isActive ? "active" : ""}`} onMouseDownCapture={() => onActivate(node.id)}>
+    <div
+      className={`terminal-grid-pane ${isActive ? "active" : ""} ${activity === "waiting" ? "waiting" : ""}`}
+      onMouseDownCapture={() => onActivate(node.id)}
+    >
       <div
         className={`terminal-grid-pane-header ${dnd ? "draggable" : ""}`}
         draggable={dnd !== null}
@@ -601,6 +615,7 @@ function PaneView({
         onDragEnd={() => dnd?.onDragEnd()}
       >
         {dnd && <GripVertical size={13} className="terminal-grid-pane-grip" />}
+        <ActivityDot activity={activity} />
         <span className={`terminal-grid-pane-title ${isExited ? "exited" : ""}`}>
           {node.note ? node.note.title : node.editor ? node.editor.path.split("/").pop() : session ? titles[session.id] ?? session.label ?? `Terminal #${session.id}` : "Empty"}
         </span>
@@ -733,6 +748,7 @@ export function TerminalsMain({
   titles,
   onTitleChange,
   onActiveSessionChange,
+  activityById,
 }: {
   campaignId: number | null;
   // Set by App (e.g. "Jump to agent" from the Inbox) to ask this campaign's
@@ -750,6 +766,7 @@ export function TerminalsMain({
   // tree only knows pane ids, not terminal session ids, so this is resolved
   // here and reported up rather than duplicated in App.
   onActiveSessionChange?: (sessionId: number | null) => void;
+  activityById: Record<number, Activity>;
 }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [sessions, setSessions] = useState<TerminalSession[]>([]);
@@ -1063,6 +1080,9 @@ export function TerminalsMain({
     return titles[firstFilled.sessionId] ?? session?.label ?? layout.name;
   };
 
+  const layoutActivity = (layout: TerminalLayout) =>
+    mostUrgent(leavesInOrder(layout.tree).map((l) => (l.sessionId === null ? undefined : activityById[l.sessionId])));
+
   const startRename = (layout: TerminalLayout) => {
     setRenamingLayoutId(layout.id);
     setRenameValue(displayName(layout));
@@ -1119,7 +1139,7 @@ export function TerminalsMain({
   }, [activeLayout, activePaneId]);
 
   if (campaignId === null) {
-    return <p className="status status-pending main-empty">Select or create a campaign to open a terminal.</p>;
+    return <EmptyState title="No campaign selected">Pick or create one in the sidebar to open a terminal.</EmptyState>;
   }
 
   return (
@@ -1161,6 +1181,7 @@ export function TerminalsMain({
                 onDoubleClick={() => startRename(l)}
                 title="Double-click to rename"
               >
+                <ActivityDot activity={layoutActivity(l)} />
                 {displayName(l)}
               </span>
             )}
@@ -1187,7 +1208,7 @@ export function TerminalsMain({
       {error && <p className="status status-down">{error}</p>}
 
       {activeLayout ? (
-        <div className="terminal-grid">
+        <div className={`terminal-grid ${activePaneId !== null ? "has-active" : ""}`}>
           <PaneView
             node={activeLayout.tree}
             sessions={sessions}
@@ -1197,6 +1218,7 @@ export function TerminalsMain({
             defaultDir={campaign?.defaultDir ?? null}
             claimsBySessionId={claimsBySessionId}
             statusBySessionId={statusBySessionId}
+            activityById={activityById}
             activePaneId={activePaneId}
             dnd={
               editingLayout

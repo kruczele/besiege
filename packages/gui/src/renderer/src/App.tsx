@@ -2,8 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
+  BadgeCheck,
+  ChevronRight,
+  CircleCheck,
+  CircleDashed,
+  CircleX,
   Copy,
   ExternalLink,
+  Eye,
+  type LucideIcon,
+  MessageSquareWarning,
   Minus,
   PanelLeftClose,
   PanelLeftOpen,
@@ -11,12 +19,14 @@ import {
   PinOff,
   Plus,
   RefreshCw,
+  Search,
   Square,
   Trash2,
   X,
 } from "lucide-react";
 import type {
   ActiveClaim,
+  Activity,
   Campaign,
   CampaignRepo,
   CampaignStep,
@@ -27,10 +37,15 @@ import type {
   FleetOverview,
   Notification,
   PrGridRow,
+  SessionOverview,
   TaskDefinition,
   TerminalSession,
 } from "../../shared/types.js";
+import { CommandPalette, usePaletteShortcut } from "./CommandPalette.js";
+import { FleetMap } from "./FleetMap.js";
+import { mostUrgent, sessionTitle, useActivityById, useSessionOverview } from "./sessions.js";
 import { TerminalsMain } from "./Terminals.js";
+import { ActivityDot, Collapse, EmptyState } from "./ui.js";
 import favicon from "../../web/client/public/favicon.png";
 
 const POLL_FAST = 3000;
@@ -124,9 +139,31 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
 
   const sidebar = useSidebarLayout();
 
+  const sessions = useSessionOverview();
+  const activityById = useActivityById(sessions);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const togglePalette = useCallback(() => setPaletteOpen((o) => !o), []);
+  usePaletteShortcut(togglePalette);
+
   return (
     <div className="app-frame">
-      {chrome && <TitleBar />}
+      <TitleBar
+        chrome={chrome}
+        campaignName={campaigns.find((c) => c.id === activeCampaignId)?.name ?? null}
+        sessions={sessions}
+        onOpenPalette={togglePalette}
+        onJump={jumpToSession}
+      />
+      {paletteOpen && (
+        <CommandPalette
+          campaigns={campaigns}
+          sessions={sessions}
+          titles={titles}
+          onClose={() => setPaletteOpen(false)}
+          onSelectCampaign={setActiveCampaignId}
+          onJump={jumpToSession}
+        />
+      )}
       <div className={`shell${sidebar.dragging ? " resizing" : ""}`}>
         {sidebar.collapsed && (
           <div className="sidebar-rail">
@@ -164,7 +201,12 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               campaigns never requires scrolling back up first. */}
           {tab !== "rules" && campaigns.length > 0 && (
             <div className="campaign-tabs-pinned">
-              <CampaignPicker campaigns={campaigns} selectedId={activeCampaignId} onSelect={setActiveCampaignId} />
+              <CampaignPicker
+                campaigns={campaigns}
+                sessions={sessions}
+                selectedId={activeCampaignId}
+                onSelect={setActiveCampaignId}
+              />
             </div>
           )}
           <div className="sidebar-content">
@@ -178,7 +220,12 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               />
             )}
             {tab === "live" && (
-              <LivePanel activeCampaignId={activeCampaignId} onJump={jumpToSession} titles={titles} />
+              <LivePanel
+                activeCampaignId={activeCampaignId}
+                onJump={jumpToSession}
+                titles={titles}
+                activityById={activityById}
+              />
             )}
             {tab === "rules" && <RulesPanel />}
           </div>
@@ -210,6 +257,7 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
             titles={titles}
             onTitleChange={onTitleChange}
             onActiveSessionChange={setActiveSessionId}
+            activityById={activityById}
           />
         </main>
       </div>
@@ -306,7 +354,55 @@ function useSidebarLayout() {
 
 // ── Title bar ─────────────────────────────────────────────────────────────────
 
-function TitleBar() {
+const PALETTE_KEY = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl K";
+
+function TitleBar({
+  chrome,
+  campaignName,
+  sessions,
+  onOpenPalette,
+  onJump,
+}: {
+  // False in a browser, which supplies its own window controls.
+  chrome: boolean;
+  campaignName: string | null;
+  sessions: SessionOverview[];
+  onOpenPalette: () => void;
+  onJump: (campaignId: number, terminalId: number) => void;
+}) {
+  const working = sessions.filter((s) => s.activity === "working").length;
+  const waiting = sessions.filter((s) => s.activity === "waiting");
+
+  return (
+    <div className="title-bar">
+      <span className="title-bar-label">{campaignName ?? "Besiege"}</span>
+      <button className="title-bar-search" title="Command palette (Ctrl/Cmd+Shift+P)" onClick={onOpenPalette}>
+        <Search size={13} />
+        <span>Jump to…</span>
+        <kbd>{PALETTE_KEY}</kbd>
+      </button>
+      <div className="title-bar-end">
+        {working > 0 && (
+          <span className="title-bar-count">
+            <ActivityDot activity="working" /> {working} working
+          </span>
+        )}
+        {waiting.length > 0 && (
+          <button
+            className="title-bar-count title-bar-waiting"
+            title="Go to the first waiting agent"
+            onClick={() => onJump(waiting[0].campaignId, waiting[0].id)}
+          >
+            <ActivityDot activity="waiting" /> {waiting.length} waiting
+          </button>
+        )}
+        {chrome && <WindowControls />}
+      </div>
+    </div>
+  );
+}
+
+function WindowControls() {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -315,31 +411,28 @@ function TitleBar() {
   }, []);
 
   return (
-    <div className="title-bar">
-      <span className="title-bar-label">Besiege</span>
-      <div className="title-bar-controls">
-        <button
-          className="title-bar-btn"
-          aria-label="Minimize"
-          onClick={() => window.api.minimizeWindow()}
-        >
-          <Minus size={14} />
-        </button>
-        <button
-          className="title-bar-btn"
-          aria-label={maximized ? "Restore" : "Maximize"}
-          onClick={() => window.api.toggleMaximizeWindow()}
-        >
-          {maximized ? <Copy size={13} /> : <Square size={12} />}
-        </button>
-        <button
-          className="title-bar-btn title-bar-btn-close"
-          aria-label="Close"
-          onClick={() => window.api.closeWindow()}
-        >
-          <X size={14} />
-        </button>
-      </div>
+    <div className="title-bar-controls">
+      <button
+        className="title-bar-btn"
+        aria-label="Minimize"
+        onClick={() => window.api.minimizeWindow()}
+      >
+        <Minus size={14} />
+      </button>
+      <button
+        className="title-bar-btn"
+        aria-label={maximized ? "Restore" : "Maximize"}
+        onClick={() => window.api.toggleMaximizeWindow()}
+      >
+        {maximized ? <Copy size={13} /> : <Square size={12} />}
+      </button>
+      <button
+        className="title-bar-btn title-bar-btn-close"
+        aria-label="Close"
+        onClick={() => window.api.closeWindow()}
+      >
+        <X size={14} />
+      </button>
     </div>
   );
 }
@@ -387,16 +480,23 @@ function elapsed(iso: string) {
 // Rows/cols ordered most- to least-urgent — CI unknown (no checks
 // configured at all) counts as "running" here: neither is confirmed safe,
 // and the distinction isn't worth a 4th row on this board.
-const CI_BUCKETS: { key: string; label: string; match: (p: PrGridRow) => boolean }[] = [
-  { key: "failing", label: "CI failing", match: (p) => p.ciStatus === "failing" },
-  { key: "running", label: "CI running", match: (p) => p.ciStatus === "running" || p.ciStatus === "unknown" },
-  { key: "passing", label: "CI green", match: (p) => p.ciStatus === "passing" },
+interface Bucket {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  match: (p: PrGridRow) => boolean;
+}
+
+const CI_BUCKETS: Bucket[] = [
+  { key: "failing", label: "CI failing", icon: CircleX, match: (p) => p.ciStatus === "failing" },
+  { key: "running", label: "CI running", icon: CircleDashed, match: (p) => p.ciStatus === "running" || p.ciStatus === "unknown" },
+  { key: "passing", label: "CI green", icon: CircleCheck, match: (p) => p.ciStatus === "passing" },
 ];
 
-const REVIEW_BUCKETS: { key: string; label: string; match: (p: PrGridRow) => boolean }[] = [
-  { key: "changes-requested", label: "Changes requested", match: (p) => p.reviewState === "changes-requested" },
-  { key: "missing", label: "Missing review", match: (p) => p.reviewState === "missing" },
-  { key: "approved", label: "Approved", match: (p) => p.reviewState === "approved" },
+const REVIEW_BUCKETS: Bucket[] = [
+  { key: "changes-requested", label: "Changes requested", icon: MessageSquareWarning, match: (p) => p.reviewState === "changes-requested" },
+  { key: "missing", label: "Missing review", icon: Eye, match: (p) => p.reviewState === "missing" },
+  { key: "approved", label: "Approved", icon: BadgeCheck, match: (p) => p.reviewState === "approved" },
 ];
 
 // A campaign typically branches identically across every repo it touches —
@@ -412,6 +512,47 @@ function groupByBranch(prs: PrGridRow[]): { branch: string; prs: PrGridRow[] }[]
   }
   return Array.from(map, ([branch, groupPrs]) => ({ branch, prs: groupPrs })).sort(
     (a, b) => b.prs.length - a.prs.length || a.branch.localeCompare(b.branch),
+  );
+}
+
+function cellTone(ciKey: string, reviewKey: string): "danger" | "warning" | "success" | "neutral" {
+  if (ciKey === "failing") return "danger";
+  if (reviewKey === "changes-requested") return "warning";
+  if (ciKey === "passing" && reviewKey === "approved") return "success";
+  return "neutral";
+}
+
+function CampaignProgress({ prs }: { prs: PrGridRow[] }) {
+  // Closed without merging: neither progress nor work left to do.
+  const counted = prs.filter((p) => p.lifecycle !== "closed");
+  if (counted.length === 0) return null;
+  const merged = counted.filter((p) => p.lifecycle === "merged").length;
+  const open = counted.filter((p) => p.lifecycle !== "merged");
+  const blocked = open.filter((p) => p.ciStatus === "failing" || p.reviewState === "changes-requested").length;
+  const ready = open.filter((p) => p.ciStatus === "passing" && p.reviewState === "approved").length;
+  const segments = [
+    { key: "merged", count: merged },
+    { key: "ready", count: ready },
+    { key: "in progress", count: open.length - ready - blocked },
+    { key: "blocked", count: blocked },
+  ].filter((s) => s.count > 0);
+
+  return (
+    <div className="campaign-progress">
+      <div className="campaign-progress-bar" aria-hidden="true">
+        {segments.map((s) => (
+          <span key={s.key} className={`progress-${s.key.replace(" ", "-")}`} style={{ flexGrow: s.count }} />
+        ))}
+      </div>
+      <div className="campaign-progress-legend">
+        {segments.map((s) => (
+          <span key={s.key}>
+            <i className={`progress-${s.key.replace(" ", "-")}`} />
+            {s.count} {s.key}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -470,20 +611,22 @@ function PrBoard({
         const branchExpanded = expandedBranches.has(g.branch);
         return (
           <div key={g.branch} className="pr-board-row">
-            <button className="pr-board-branch-header" onClick={() => toggleBranch(g.branch)}>
+            <button className="pr-board-branch-header" aria-expanded={branchExpanded} onClick={() => toggleBranch(g.branch)}>
               <span className="pr-board-branch-name">
-                {branchExpanded ? "▾" : "▸"} <code title={g.branch}>{g.branch}</code>
+                <ChevronRight size={13} className={`chevron ${branchExpanded ? "open" : ""}`} />
+                <code title={g.branch}>{g.branch}</code>
               </span>
               <span className="pr-board-count">{g.prs.length}</span>
             </button>
-            {branchExpanded && (
-              <div className="pr-board" style={{ paddingLeft: "0.8rem" }}>
+            <Collapse open={branchExpanded}>
+              <div className="pr-board pr-board-nested">
                 {CI_BUCKETS.map((ci) => {
                   const ciPrs = g.prs.filter(ci.match);
                   if (ciPrs.length === 0) return null;
                   return (
                     <div key={ci.key}>
-                      <h3 className="pr-board-row-title">
+                      <h3 className={`pr-board-row-title ci-${ci.key}`}>
+                        <ci.icon size={13} />
                         {ci.label} <span className="pr-board-count">{ciPrs.length}</span>
                       </h3>
                       <div className="pr-board-row-cells">
@@ -491,18 +634,23 @@ function PrBoard({
                           const cellPrs = ciPrs.filter(rv.match);
                           if (cellPrs.length === 0) return null;
                           const cellKey = `${ci.key}|${rv.key}`;
-                          const isSafe = cellKey === "passing|approved";
                           const expanded = !collapsedCells.has(cellKey);
                           const openablePrs = cellPrs.filter((p) => p.githubPrNumber != null);
                           return (
                             <div
                               key={rv.key}
-                              className={`pr-board-cell ${isSafe ? "pr-board-cell-safe" : "pr-board-cell-attention"}`}
+                              className={`pr-board-cell pr-board-cell-${cellTone(ci.key, rv.key)}`}
                             >
                               <div className="pr-board-cell-header-row">
-                                <button className="pr-board-cell-header" onClick={() => toggleCell(cellKey)}>
-                                  <span>
-                                    {expanded ? "▾" : "▸"} {rv.label}
+                                <button
+                                  className="pr-board-cell-header"
+                                  aria-expanded={expanded}
+                                  onClick={() => toggleCell(cellKey)}
+                                >
+                                  <span className="pr-board-cell-label">
+                                    <ChevronRight size={13} className={`chevron ${expanded ? "open" : ""}`} />
+                                    <rv.icon size={13} />
+                                    {rv.label}
                                   </span>
                                   <span className="pr-board-count">{cellPrs.length}</span>
                                 </button>
@@ -523,7 +671,7 @@ function PrBoard({
                                   </button>
                                 )}
                               </div>
-                              {expanded && (
+                              <Collapse open={expanded}>
                                 <ul className="pr-board-repo-list">
                                   {cellPrs.map((p) => {
                                     const isStale =
@@ -568,7 +716,7 @@ function PrBoard({
                                     );
                                   })}
                                 </ul>
-                              )}
+                              </Collapse>
                             </div>
                           );
                         })}
@@ -577,7 +725,7 @@ function PrBoard({
                   );
                 })}
               </div>
-            )}
+            </Collapse>
           </div>
         );
       })}
@@ -590,13 +738,21 @@ function PrBoard({
 // is shared by whichever tab is acting on the selected campaign.
 function CampaignPicker({
   campaigns,
+  sessions,
   selectedId,
   onSelect,
 }: {
   campaigns: Campaign[];
+  sessions: SessionOverview[];
   selectedId: number | null;
   onSelect: (id: number) => void;
 }) {
+  // Idle is the resting state; marking it on every campaign would be noise.
+  const busiest = (campaignId: number) => {
+    const activity = mostUrgent(sessions.filter((s) => s.campaignId === campaignId).map((s) => s.activity));
+    return activity === "idle" ? undefined : activity;
+  };
+
   return (
     <div className="campaign-tabs">
       {campaigns.map((c) => (
@@ -605,6 +761,7 @@ function CampaignPicker({
           className={`campaign-tab ${selectedId === c.id ? "selected" : ""}`}
           onClick={() => onSelect(c.id)}
         >
+          <ActivityDot activity={busiest(c.id)} />
           {c.name}
         </button>
       ))}
@@ -774,7 +931,9 @@ function CampaignsPanel({
   if (campaigns.length === 0) {
     return (
       <div className="panel">
-        <p className="status status-pending">{showArchived ? "No campaigns yet." : "No active campaigns."}</p>
+        <EmptyState title={showArchived ? "No campaigns yet" : "No active campaigns"}>
+          Create one below to start laying siege.
+        </EmptyState>
         <label className="show-archived-toggle">
           <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
           Show archived
@@ -792,7 +951,7 @@ function CampaignsPanel({
       </label>
       <div className="campaign-actions-row">
         <button title={syncing ? "Syncing…" : "Sync GitHub"} onClick={handleSync} disabled={syncing}>
-          <RefreshCw size={15} />
+          <RefreshCw size={15} className={syncing ? "pr-board-pr-row-spin" : ""} />
         </button>
         {selectedCampaign && (
           <button
@@ -848,13 +1007,16 @@ function CampaignsPanel({
       )}
 
       {prs.length === 0 ? (
-        <p className="status status-pending">No PRs registered yet.</p>
+        <EmptyState title="No PRs registered yet">Agents add them here as they open them.</EmptyState>
       ) : (
-        <PrBoard
-          prs={prs}
-          onDeleted={(id) => setPrs((prev) => prev.filter((p) => p.id !== id))}
-          syncStartedAt={syncStartedAt}
-        />
+        <>
+          <CampaignProgress prs={prs} />
+          <PrBoard
+            prs={prs}
+            onDeleted={(id) => setPrs((prev) => prev.filter((p) => p.id !== id))}
+            syncStartedAt={syncStartedAt}
+          />
+        </>
       )}
 
       {selectedId !== null && <TasksPanel campaignId={selectedId} steps={steps} onStepsChange={setSteps} />}
@@ -1150,7 +1312,9 @@ function TasksPanel({
               </div>
             </form>
           ) : (
-            <button onClick={() => setShowForm(true)}>Add task</button>
+            <button className="btn" onClick={() => setShowForm(true)}>
+              Add task
+            </button>
           )}
         </>
       )}
@@ -1201,7 +1365,7 @@ function NotificationCard({
   onAck: (id: number) => void;
   onJump: (campaignId: number, terminalId: number) => void;
 }) {
-  const title = session ? (titles[session.id] ?? session.label ?? session.agentAdapterName ?? `Terminal #${session.id}`) : null;
+  const title = session ? sessionTitle(session, titles) : null;
   const isSystem = notification.kind === "hooks-missing";
 
   return (
@@ -1256,10 +1420,12 @@ function LivePanel({
   activeCampaignId,
   onJump,
   titles,
+  activityById,
 }: {
   activeCampaignId: number | null;
   onJump: (campaignId: number, terminalId: number) => void;
   titles: Record<number, string>;
+  activityById: Record<number, Activity>;
 }) {
   const selectedId = activeCampaignId;
   const [fleet, setFleet] = useState<FleetOverview | null>(null);
@@ -1321,6 +1487,7 @@ function LivePanel({
       {error && <p className="status status-down">{error}</p>}
       {fleet === null && !error && <p className="status status-pending">Loading…</p>}
       {fleet?.configError && <p className="status status-down">fleet.yaml: {fleet.configError}</p>}
+      {fleet && fleet.hosts.length > 0 && <FleetMap fleet={fleet} activityById={activityById} onJump={onJump} />}
       {fleet?.hosts.map((host) => (
         <FleetHostCard
           key={host.hostId}
@@ -1328,6 +1495,7 @@ function LivePanel({
           controlPlane={host.hostId === fleet.controlPlane}
           hostIds={hostIds}
           titles={titles}
+          activityById={activityById}
           onJump={onJump}
           onChanged={reloadFleet}
         />
@@ -1382,6 +1550,7 @@ function FleetHostCard({
   controlPlane,
   hostIds,
   titles,
+  activityById,
   onJump,
   onChanged,
 }: {
@@ -1389,6 +1558,7 @@ function FleetHostCard({
   controlPlane: boolean;
   hostIds: string[];
   titles: Record<number, string>;
+  activityById: Record<number, Activity>;
   onJump: (campaignId: number, terminalId: number) => void;
   onChanged: () => void;
 }) {
@@ -1460,7 +1630,10 @@ function FleetHostCard({
         <ul className="claim-list">
           {host.agents.map((a) => (
             <li key={a.sessionId} className="claim-card clickable" onClick={() => onJump(a.campaignId, a.sessionId)}>
-              <div className="c-repo">{titles[a.sessionId] ?? a.label ?? a.adapter}</div>
+              <div className="c-repo">
+                <ActivityDot activity={activityById[a.sessionId]} />
+                {titles[a.sessionId] ?? a.label ?? a.adapter}
+              </div>
               <div className="c-step">{a.cwd}</div>
               <div className="c-agent">
                 {a.adapter} · {elapsed(a.createdAt)}
