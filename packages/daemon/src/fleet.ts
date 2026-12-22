@@ -12,6 +12,7 @@ import {
   type FleetConfig,
   type HostConfig,
 } from "./fleet-config.js";
+import { recordActivity } from "./activity.js";
 import { buildHeartbeat, type Heartbeat } from "./heartbeat.js";
 import { hostId as selfId } from "./host.js";
 import type { HostStats } from "./host-stats.js";
@@ -104,6 +105,7 @@ export function recordHeartbeat(db: Database.Database, hb: Heartbeat): string | 
     | { boot_id: string }
     | undefined;
   const now = Date.now();
+  recordActivity(hb, now);
   hosts.set(hb.hostId, { hostId: hb.hostId, bootId: hb.bootId, url: hb.url, stats: hb.stats, lastSeen: now });
   db.prepare(
     `INSERT INTO fleet_hosts (host_id, boot_id, url, stats, last_seen_at) VALUES (?, ?, ?, ?, ?)

@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type Database from "better-sqlite3";
 import type { WebSocket } from "ws";
+import { activityOf, type OpenNotification } from "../activity.js";
 import { fleetToken, hostUrl } from "../fleet.js";
 import { ORIGIN_HOST_HEADER, hostId as selfId } from "../host.js";
 import * as ptyHost from "../pty-host.js";
@@ -188,6 +189,45 @@ function sendSpawnResult(
 }
 
 export function registerTerminalRoutes(app: FastifyInstance, db: Database.Database) {
+  // Every session across campaigns, with what a supervisor needs to tell how
+  // each one is doing. Exited ones are included only on request, newest first.
+  app.get<{ Querystring: { status?: string; limit?: string } }>("/terminal-sessions", async (req, reply) => {
+    const status = req.query.status ?? "active";
+    if (status !== "active" && status !== "exited" && status !== "all") {
+      reply.code(400);
+      return { error: "status must be active, exited or all" };
+    }
+    const limit = Math.min(Math.max(Number(req.query.limit) || 200, 1), 1000);
+    const rows = db
+      .prepare(
+        `SELECT ts.*, c.name AS campaign_name, c.archived_at AS campaign_archived_at
+         FROM terminal_sessions ts JOIN campaigns c ON c.id = ts.campaign_id
+         ${status === "all" ? "" : "WHERE ts.status = @status"} ORDER BY ts.id DESC LIMIT @limit`,
+      )
+      .all(status === "all" ? { limit } : { status, limit }) as (TerminalSessionRow & {
+      campaign_name: string;
+      campaign_archived_at: string | null;
+    })[];
+    const attention = db.prepare(
+      `SELECT id, message, kind, created_at AS createdAt FROM notifications
+       WHERE session_id = ? AND acknowledged_at IS NULL AND superseded_at IS NULL ORDER BY id DESC LIMIT 1`,
+    );
+    const report = db.prepare(
+      "SELECT summary, created_at AS createdAt FROM status_updates WHERE session_id = ? ORDER BY id DESC LIMIT 1",
+    );
+    return rows.map((r) => {
+      const open = (attention.get(r.agent_session_id) ?? null) as OpenNotification | null;
+      return {
+        ...toSession(r),
+        campaignName: r.campaign_name,
+        campaignArchived: r.campaign_archived_at !== null,
+        ...activityOf(r, open),
+        notification: open,
+        lastReport: report.get(r.agent_session_id) ?? null,
+      };
+    });
+  });
+
   // Global (not campaign-scoped) lookup — a notification only carries the
   // BESIEGE_SESSION_ID string of whoever raised it, not a campaign id, and
   // that id is the agent's own conversation id (agent_session_id) for any

@@ -13,6 +13,8 @@ export interface HeartbeatExec extends ExecRecord {
   // Relative to the sender's own clock, so the receiver needn't trust
   // clocks being in sync.
   ageMs: number;
+  // Missing from hosts running an older daemon.
+  silentMs?: number;
   rssBytes: number | null;
   cpuPercent: number | null;
 }
@@ -49,6 +51,7 @@ export function buildHeartbeat(): Heartbeat {
     execs: execs.map((e) => ({
       ...e,
       ageMs: now - e.startedAt,
+      silentMs: now - e.lastOutputAt,
       rssBytes: usage.get(e.pid)?.rssBytes ?? null,
       cpuPercent: usage.get(e.pid)?.cpuPercent ?? null,
     })),

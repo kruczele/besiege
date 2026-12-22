@@ -24,6 +24,10 @@ const RING_BUFFER_MAX_BYTES = 200_000;
 // the next heartbeat instead of having to guess.
 const EXITED_RETENTION_MS = 60 * 60_000;
 
+// Output this soon after a keystroke or resize is the terminal echoing or
+// redrawing for a viewer, not the agent doing something.
+const ECHO_WINDOW_MS = 1000;
+
 // Shared across every session — the besiege MCP server is a single stdio
 // process description (not session-specific), so one config file on disk is
 // enough; agents just point at it via their own --mcp-config-style flag.
@@ -73,6 +77,10 @@ export interface ExecRecord {
   exitCode: number | null;
   exitedAt: number | null;
   resumeSessionId: string | null;
+  // Last output that wasn't a reaction to a viewer. Agent TUIs animate while
+  // they work and fall silent when they don't, so this tells working from idle
+  // for any agent, without hooks.
+  lastOutputAt: number;
 }
 
 export type ExecEvent =
@@ -84,6 +92,7 @@ interface LiveExec {
   pty: IPty;
   buffer: string;
   subscribers: Set<WebSocket>;
+  lastViewerInputAt: number;
 }
 
 const live = new Map<string, LiveExec>();
@@ -377,8 +386,9 @@ export function launch(spec: LaunchSpec): ExecRecord {
     exitCode: null,
     exitedAt: null,
     resumeSessionId: spec.resume?.resumeSessionId ?? null,
+    lastOutputAt: Date.now(),
   };
-  const session: LiveExec = { record, pty: proc, buffer: "", subscribers: new Set() };
+  const session: LiveExec = { record, pty: proc, buffer: "", subscribers: new Set(), lastViewerInputAt: 0 };
   live.set(record.execId, session);
 
   if (!spec.resume && adapter?.sessionIdFromWorkspaceCache) {
@@ -391,6 +401,8 @@ export function launch(spec: LaunchSpec): ExecRecord {
   }
 
   proc.onData((chunk) => {
+    const now = Date.now();
+    if (now - session.lastViewerInputAt > ECHO_WINDOW_MS) record.lastOutputAt = now;
     appendToBuffer(session, chunk);
     broadcast(session, { type: "output", data: chunk });
   });
@@ -417,6 +429,7 @@ export function attach(execId: string, ws: WebSocket): boolean {
 export function write(execId: string, data: string): boolean {
   const session = live.get(execId);
   if (!session) return false;
+  session.lastViewerInputAt = Date.now();
   session.pty.write(data);
   return true;
 }
@@ -424,6 +437,7 @@ export function write(execId: string, data: string): boolean {
 export function resize(execId: string, cols: number, rows: number): boolean {
   const session = live.get(execId);
   if (!session) return false;
+  session.lastViewerInputAt = Date.now();
   session.pty.resize(cols, rows);
   return true;
 }
