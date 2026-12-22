@@ -7,6 +7,7 @@ import type { Heartbeat, HeartbeatExec } from "../src/heartbeat.js";
 
 process.env.BESIEGE_STATE_DIR = mkdtempSync(join(tmpdir(), "besiege-test-"));
 const { activityOf, recordActivity } = await import("../src/activity.js");
+const { isFromPerson } = await import("../src/pty-host.js");
 const { openDb } = await import("../src/db.js");
 const { buildServer } = await import("../src/server.js");
 
@@ -49,6 +50,38 @@ describe("activityOf", () => {
   it("reports starting and exited from the row", () => {
     assert.equal(activityOf({ ...row(null), placement_status: "placing" }, null).activity, "starting");
     assert.equal(activityOf({ ...row("busy"), status: "exited" }, ask).activity, "exited");
+  });
+});
+
+describe("isFromPerson", () => {
+  it("counts typing and clicking, not what the terminal answers by itself", () => {
+    for (const data of ["a", "\r", "\x1b[A", "\x1b", "\x1b[200~pasted\x1b[201~", "\x1b[<0;10;5M", "\x1b[Ihi"]) {
+      assert.equal(isFromPerson(data), true, JSON.stringify(data));
+    }
+    for (const data of ["\x1b[I", "\x1b[O", "\x1b[12;40R", "\x1b[?1;2c", "\x1b[?2026;2$y", "\x1b]11;rgb:00/00/00\x07", "\x1bP>|xterm\x1b\\"]) {
+      assert.equal(isFromPerson(data), false, JSON.stringify(data));
+    }
+  });
+});
+
+describe("GET /events", () => {
+  it("announces each interaction once and ends when the server closes", async () => {
+    const db = openDb();
+    const app = await buildServer(db);
+    const base = await app.listen({ port: 0, host: "127.0.0.1" });
+    const typed = (agoMs: number, now: number) =>
+      recordActivity({ hostId: "k", execs: [{ execId: "k1", status: "active", silentMs: 0, inputAgoMs: agoMs }] } as unknown as Heartbeat, now);
+    const start = Date.now();
+    typed(2000, start);
+    const res = await fetch(`${base}/events`);
+    typed(7003, start + 5000);
+    typed(100, start + 10_000);
+    recordActivity(beat("k", { k1: 0 }), start + 15_000);
+    const done = res.text();
+    await app.close();
+    const times = [...(await done).matchAll(/event: interaction\ndata: (.*)\n/g)].map((m) => Date.parse(JSON.parse(m[1]).at) - start);
+    assert.deepEqual(times, [-2000, 9900]);
+    db.close();
   });
 });
 

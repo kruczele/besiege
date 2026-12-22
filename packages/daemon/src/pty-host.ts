@@ -81,6 +81,8 @@ export interface ExecRecord {
   // they work and fall silent when they don't, so this tells working from idle
   // for any agent, without hooks.
   lastOutputAt: number;
+  // Last time a person typed or clicked in it, from any machine.
+  lastInputAt: number | null;
 }
 
 export type ExecEvent =
@@ -387,6 +389,7 @@ export function launch(spec: LaunchSpec): ExecRecord {
     exitedAt: null,
     resumeSessionId: spec.resume?.resumeSessionId ?? null,
     lastOutputAt: Date.now(),
+    lastInputAt: null,
   };
   const session: LiveExec = { record, pty: proc, buffer: "", subscribers: new Set(), lastViewerInputAt: 0 };
   live.set(record.execId, session);
@@ -426,10 +429,18 @@ export function attach(execId: string, ws: WebSocket): boolean {
   return true;
 }
 
+// Terminals answer queries (cursor position, colours, device attributes) and
+// report focus on the same channel as keystrokes. None of that is a person.
+const TERMINAL_REPLIES =
+  /\x1b\[[?>=]?[\d;]*[cRn]|\x1b\[\?[\d;]*\$y|\x1b\[[IO]|\x1b\][\s\S]*?(?:\x07|\x1b\\)|\x1bP[\s\S]*?\x1b\\/g;
+
+export const isFromPerson = (data: string) => data.replace(TERMINAL_REPLIES, "") !== "";
+
 export function write(execId: string, data: string): boolean {
   const session = live.get(execId);
   if (!session) return false;
   session.lastViewerInputAt = Date.now();
+  if (isFromPerson(data)) session.record.lastInputAt = session.lastViewerInputAt;
   session.pty.write(data);
   return true;
 }

@@ -15,6 +15,7 @@ export interface HeartbeatExec extends ExecRecord {
   ageMs: number;
   // Missing from hosts running an older daemon.
   silentMs?: number;
+  inputAgoMs?: number | null;
   rssBytes: number | null;
   cpuPercent: number | null;
 }
@@ -52,6 +53,7 @@ export function buildHeartbeat(): Heartbeat {
       ...e,
       ageMs: now - e.startedAt,
       silentMs: now - e.lastOutputAt,
+      inputAgoMs: e.lastInputAt === null ? null : now - e.lastInputAt,
       rssBytes: usage.get(e.pid)?.rssBytes ?? null,
       cpuPercent: usage.get(e.pid)?.cpuPercent ?? null,
     })),
