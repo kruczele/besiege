@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ChevronRight, Maximize2, Minimize2, Send } from "lucide-react";
 import type { OverseerMessage, OverseerNeed, OverseerPanelData } from "../../shared/types.js";
 import { Collapse } from "./ui.js";
@@ -7,10 +7,20 @@ const POLL_MS = 3000;
 const POLL_PENDING_MS = 1000;
 const STALE_MS = 2 * 60_000;
 const HOUR_MS = 3_600_000;
+// Long enough for Overseer to restart without the panel giving way to the inbox.
+const RECONNECT_MS = 15_000;
+
+interface Draft {
+  text: string;
+  about: OverseerNeed | null;
+}
 
 export interface Overseer {
+  // Kept through a short outage, during which `error` is set as well.
   data: OverseerPanelData | null;
   error: string | null;
+  // Outlives the panel, which goes away in a longer one.
+  draft: RefObject<Draft>;
   // Resolves to an error message, or null when it worked.
   act: (path: string, body?: object) => Promise<string | null>;
 }
@@ -19,12 +29,19 @@ export function useOverseer(): Overseer {
   const [data, setData] = useState<OverseerPanelData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(0);
+  const lastOk = useRef(0);
+  const draft = useRef<Draft>({ text: "", about: null });
 
   const load = useCallback(async () => {
     const request = ++latest.current;
     const res = await window.api.overseer<OverseerPanelData>("/panel");
     if (request !== latest.current) return;
-    setData(res.ok ? res.result : null);
+    if (res.ok) {
+      lastOk.current = Date.now();
+      setData(res.result);
+    } else if (Date.now() - lastOk.current > RECONNECT_MS) {
+      setData(null);
+    }
     setError(res.ok ? null : res.error);
   }, []);
 
@@ -43,7 +60,7 @@ export function useOverseer(): Overseer {
     },
     [load],
   );
-  return { data, error, act };
+  return { data, error, draft, act };
 }
 
 export const openNeeds = (data: OverseerPanelData | null) => data?.needs.filter((n) => !isSnoozed(n)) ?? [];
@@ -196,8 +213,11 @@ export function OverseerPanel({
   const data = overseer.data!;
   const [older, setOlder] = useState<OverseerMessage[]>([]);
   const [noOlder, setNoOlder] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [about, setAbout] = useState<OverseerNeed | null>(null);
+  const [draft, setDraft] = useState(overseer.draft.current.text);
+  const [about, setAbout] = useState(overseer.draft.current.about);
+  useEffect(() => {
+    overseer.draft.current = { text: draft, about };
+  }, [overseer.draft, draft, about]);
   const [problem, setProblem] = useState<string | null>(null);
   const [showSnoozed, setShowSnoozed] = useState(false);
   const [sending, setSending] = useState(false);
@@ -287,7 +307,11 @@ export function OverseerPanel({
     <section className={`overseer ${expanded ? "expanded" : ""}`} aria-label="Overseer">
       <header className="overseer-header">
         <h2>Overseer</h2>
-        {stale && (
+        {overseer.error ? (
+          <span className="n-meta" role="status" title={overseer.error}>
+            reconnecting…
+          </span>
+        ) : stale && (
           <span className="n-meta" title={data.besiege.lastError ?? "It catches up as soon as you use it or a session"}>
             {data.besiege.lastOkAt
               ? `as of ${new Date(data.besiege.lastOkAt).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}`
