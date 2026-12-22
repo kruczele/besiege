@@ -83,6 +83,8 @@ export const webApi: Api = {
   listStatusUpdates: (limit) => wrap(() => daemon.fetchStatusUpdates(limit)),
   acknowledgeNotification: (id) => wrap(() => daemon.acknowledgeNotification(id)),
 
+  overseer: <T>(path: string, body?: object) => wrap(() => daemon.callOverseer<T>(path, body)),
+
   listCampaigns: (includeArchived) => wrap(() => daemon.fetchCampaigns(includeArchived)),
   listSteps: (campaignId) => wrap(() => daemon.fetchSteps(campaignId)),
   createStep: (campaignId, name, stepOrder) => wrap(() => daemon.createStep(campaignId, name, stepOrder)),

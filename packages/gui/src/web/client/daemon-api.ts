@@ -161,3 +161,7 @@ export const saveFile = (host: string | null, path: string, content: string, exp
   callDaemon<FileContent>("PUT", "/files", { host: host ?? undefined, path, content, expectedMtimeMs });
 export const fetchDirectory = (host: string | null, path: string) =>
   callDaemon<DirListing>("GET", `/files/list?${new URLSearchParams({ ...(host ? { host } : {}), path })}`);
+
+// A body makes it a POST.
+export const callOverseer = <T>(path: string, body?: object) =>
+  callDaemon<T>(body === undefined ? "GET" : "POST", `/overseer${path}`, body);

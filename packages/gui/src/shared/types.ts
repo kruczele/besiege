@@ -331,3 +331,36 @@ export interface FleetServiceInput {
   expose_on: string[] | null;
   local_port: number | null;
 }
+
+// Overseer's panel API (see /overseer/* in the daemon).
+export interface OverseerNeed {
+  id: number;
+  key: string;
+  kind: "asked" | "ready" | "ci" | "changes";
+  text: string;
+  quote?: string;
+  sessionId?: number;
+  openedAt: string;
+  snoozedUntil: string | null;
+  threadId: number;
+  campaignId: number;
+  thread: string;
+  domain: string | null;
+}
+
+export interface OverseerMessage {
+  id: number;
+  at: string;
+  role: "user" | "overseer" | "digest";
+  text: string;
+  status: "pending" | "done" | "failed";
+  error: string | null;
+  aboutNeed: number | null;
+}
+
+export interface OverseerPanelData {
+  besiege: { lastOkAt: string | null; lastErrorAt: string | null; lastError: string | null };
+  needs: OverseerNeed[];
+  unread: number;
+  messages: OverseerMessage[];
+}

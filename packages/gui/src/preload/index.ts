@@ -51,6 +51,8 @@ const api = {
   acknowledgeNotification: (id: number): Promise<DaemonResult<Notification>> =>
     ipcRenderer.invoke("notifications:ack", id),
 
+  overseer: <T>(path: string, body?: object): Promise<DaemonResult<T>> => ipcRenderer.invoke("overseer:call", path, body),
+
   listCampaigns: (includeArchived?: boolean): Promise<DaemonResult<Campaign[]>> =>
     ipcRenderer.invoke("campaigns:list", includeArchived),
   listSteps: (campaignId: number): Promise<DaemonResult<CampaignStep[]>> =>
