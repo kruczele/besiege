@@ -11,6 +11,7 @@ import type {
   FleetOverview,
   FleetServiceInput,
   Notification,
+  SessionOverview,
   StatusUpdate,
   PaneNode,
   PrGridRow,
@@ -107,6 +108,7 @@ const api = {
 
   releaseClaim: (prId: number): Promise<DaemonResult<void>> => ipcRenderer.invoke("claims:release", prId),
 
+  listAllSessions: (): Promise<DaemonResult<SessionOverview[]>> => ipcRenderer.invoke("terminals:list-all"),
   listTerminals: (campaignId: number): Promise<DaemonResult<TerminalSession[]>> =>
     ipcRenderer.invoke("terminals:list", campaignId),
   createTerminal: (

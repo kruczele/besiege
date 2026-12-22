@@ -14,6 +14,7 @@ import type {
   FleetOverview,
   FleetServiceInput,
   Notification,
+  SessionOverview,
   StatusUpdate,
   PaneNode,
   PrGridRow,
@@ -117,6 +118,7 @@ export const fetchRepos = (campaignId: number) =>
 export const setRepoPinned = (campaignId: number, repoId: number, pinned: boolean) =>
   callDaemon<CampaignRepo>("PATCH", `/campaigns/${campaignId}/repos/${repoId}`, { pinned });
 
+export const listAllSessions = () => callDaemon<SessionOverview[]>("GET", "/terminal-sessions");
 export const listTerminals = (campaignId: number) =>
   callDaemon<TerminalSession[]>("GET", `/campaigns/${campaignId}/terminals`);
 export const createTerminal = (

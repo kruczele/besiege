@@ -110,6 +110,7 @@ export const webApi: Api = {
 
   releaseClaim: (prId) => wrap(() => daemon.releasePrClaim(prId)),
 
+  listAllSessions: () => wrap(daemon.listAllSessions),
   listTerminals: (campaignId) => wrap(() => daemon.listTerminals(campaignId)),
   createTerminal: (campaignId, cwd, label, agentAdapterName, yolo, extraArgs, resumeFromTerminalId, host) =>
     wrap(() =>

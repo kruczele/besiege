@@ -15,6 +15,7 @@ import type {
   FleetService,
   FleetServiceInput,
   Notification,
+  SessionOverview,
   StatusUpdate,
   PaneNode,
   Pr,
@@ -237,6 +238,7 @@ export const deleteFailure = (campaignId: number, id: number) =>
   callDaemon<void>("DELETE", `/campaigns/${campaignId}/failures/${id}`);
 
 // Terminal sessions
+export const listAllSessions = () => callDaemon<SessionOverview[]>("GET", "/terminal-sessions");
 export const listTerminals = (campaignId: number) =>
   callDaemon<TerminalSession[]>("GET", `/campaigns/${campaignId}/terminals`);
 export const createTerminal = (

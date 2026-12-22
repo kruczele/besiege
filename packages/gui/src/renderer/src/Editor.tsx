@@ -4,6 +4,7 @@ import "monaco-editor/basic-languages/monaco.contribution";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import type { PaneEditor } from "../../shared/types.js";
 import FileBrowser from "./FileBrowser.js";
+import { editorColors, MONO_FONT } from "./theme.js";
 
 // Only the core editor worker is bundled: syntax highlighting comes from the
 // basic-languages tokenizers, while the TS/JSON/CSS language-service workers
@@ -14,7 +15,7 @@ monaco.editor.defineTheme("besiege", {
   base: "vs-dark",
   inherit: true,
   rules: [],
-  colors: { "editor.background": "#1b1e27", "editor.foreground": "#e7e8ed" },
+  colors: editorColors,
 });
 
 type Status = { kind: "loading" } | { kind: "ready" } | { kind: "error"; message: string };
@@ -57,7 +58,7 @@ export default function EditorView({ editor, onOpenFile }: { editor: PaneEditor;
       theme: "besiege",
       automaticLayout: true,
       fontSize: 13,
-      fontFamily: 'Menlo, "SF Mono", Monaco, Consolas, "DejaVu Sans Mono", monospace',
+      fontFamily: MONO_FONT,
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
     });
