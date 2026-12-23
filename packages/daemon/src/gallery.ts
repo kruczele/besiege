@@ -39,10 +39,12 @@ const sanitize = (text: string, allowed: RegExp) =>
     .replace(allowed, "-")
     .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, "");
 
+export const slugify = (text: string) => sanitize(text, /[^a-z0-9]+/g);
+
 // Stable per session and title, so publishing again adds to the same folder.
 export function gallerySlug(title: string, sessionId: string): string {
   const session = createHash("sha256").update(sessionId).digest("hex").slice(0, 8);
-  return `${sanitize(title, /[^a-z0-9]+/g).slice(0, 60) || "gallery"}-${session}`;
+  return `${slugify(title).slice(0, 60) || "gallery"}-${session}`;
 }
 
 export const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");

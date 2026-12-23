@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findAgentConfig, type AgentConfig } from "./agent-config.js";
 import { stripInheritedAgentEnv } from "./env.js";
-import { stateDir } from "./paths.js";
+import { socketPath, stateDir } from "./paths.js";
 
 // Ring buffer cap: last ~200KB of output per session. A chatty long-lived
 // session (tail -f, a build loop) must not grow the daemon's memory forever.
@@ -48,6 +48,9 @@ export interface LaunchSpec {
   adapterName?: string;
   yolo?: boolean;
   extraArgs?: string;
+  // The task to start on. Ignored when resuming, since the conversation
+  // already has it.
+  taskSlug?: string;
   // Minted by the control plane. Always exported as BESIEGE_SESSION_ID, and
   // also handed to the adapter's sessionIdFlag when it can pre-assign its
   // own conversation id (Claude), so the two are the same value.
@@ -307,6 +310,18 @@ function pruneExited(): void {
   }
 }
 
+// Built here rather than by the control plane because the fallback for agents
+// without Besiege's MCP tools names this machine's own socket.
+function taskPrompt(slug: string): string {
+  const url = `http://localhost/tasks/${encodeURIComponent(slug).replaceAll("'", "%27")}/content`;
+  return (
+    `You are picking up the Besiege task ${JSON.stringify(slug)}. First read its definition with the besiege MCP tool ` +
+    `read_task. If you don't have that tool, run: curl -sS --fail --unix-socket '${socketPath}' '${url}'. ` +
+    "Then look at the current state of what it refers to, tell me the actions you plan to take, and wait for my " +
+    "confirmation before changing anything."
+  );
+}
+
 export function launch(spec: LaunchSpec): ExecRecord {
   const cwd = expandHome(spec.cwd);
 
@@ -319,6 +334,14 @@ export function launch(spec: LaunchSpec): ExecRecord {
     resumeConversationId = resolveResumeConversationId(adapter, spec.sessionId, spec.resume.resumeSessionId);
     if (!resumeConversationId) throw new LaunchError("session has no resumable agent conversation");
   }
+
+  const startsOnTask = spec.taskSlug !== undefined && !spec.resume;
+  if (startsOnTask && !adapter?.promptArgs) {
+    throw new LaunchError(`${spec.adapterName ?? "a shell"} can't start on a task: it has no promptArgs in agents.local.yaml`);
+  }
+  const promptTokens = startsOnTask
+    ? splitArgs(adapter!.promptArgs!).map((token) => token.replace("{prompt}", () => taskPrompt(spec.taskSlug!)))
+    : [];
 
   if (adapter) ensureMcpRegistered(adapter);
 
@@ -357,6 +380,7 @@ export function launch(spec: LaunchSpec): ExecRecord {
         ...sessionArgs,
         ...(spec.yolo && adapter.yoloFlag ? [adapter.yoloFlag] : []),
         ...extraTokens,
+        ...promptTokens,
       ]
     : [];
 

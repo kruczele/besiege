@@ -103,20 +103,13 @@ export const webApi: Api = {
   unarchiveCampaign: (id) => wrap(() => daemon.unarchiveCampaign(id)),
   deleteCampaign: (id) => wrap(() => daemon.deleteCampaign(id)),
 
-  listTasks: (campaignId, stepId) => wrap(() => daemon.fetchTasks(campaignId, stepId)),
-  createTask: (campaignId, stepId, name, context) => wrap(() => daemon.createTask(campaignId, stepId, name, context)),
-  retireTask: (campaignId, stepId, taskId) => wrap(() => daemon.retireTask(campaignId, stepId, taskId)),
-  updateTask: (campaignId, stepId, taskId, fields) =>
-    wrap(() => daemon.updateTask(campaignId, stepId, taskId, fields)),
-  deleteTask: (campaignId, stepId, taskId) => wrap(() => daemon.deleteTask(campaignId, stepId, taskId)),
-
   releaseClaim: (prId) => wrap(() => daemon.releasePrClaim(prId)),
 
   listAllSessions: () => wrap(daemon.listAllSessions),
   listTerminals: (campaignId) => wrap(() => daemon.listTerminals(campaignId)),
-  createTerminal: (campaignId, cwd, label, agentAdapterName, yolo, extraArgs, resumeFromTerminalId, host) =>
+  createTerminal: (campaignId, cwd, label, agentAdapterName, yolo, extraArgs, resumeFromTerminalId, host, taskSlug) =>
     wrap(() =>
-      daemon.createTerminal(campaignId, cwd, label, agentAdapterName, yolo, extraArgs, resumeFromTerminalId, host),
+      daemon.createTerminal(campaignId, cwd, label, agentAdapterName, yolo, extraArgs, resumeFromTerminalId, host, taskSlug),
     ),
   killTerminal: (id) => wrap(() => daemon.killTerminal(id)),
   getTerminalByAgentSession: (agentSessionId) => wrap(() => daemon.getTerminalByAgentSession(agentSessionId)),
@@ -132,6 +125,8 @@ export const webApi: Api = {
   readFile: (host, path) => wrap(() => daemon.fetchFile(host, path)),
   writeFile: (host, path, content, expectedMtimeMs) => wrap(() => daemon.saveFile(host, path, content, expectedMtimeMs)),
 
+  listTasks: () => wrap(daemon.fetchTasks),
+  completeTask: (slug) => wrap(() => daemon.completeTask(slug)),
   listGalleries: (campaignId) => wrap(() => daemon.fetchGalleries(campaignId)),
   galleryImageUrl: (slug, name, sha256) => `/api/local/gallery/${slug}/${name}?sha256=${sha256}`,
 

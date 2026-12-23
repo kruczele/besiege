@@ -28,7 +28,8 @@ function call<T>(
             return;
           }
           try {
-            resolve(data ? (JSON.parse(data) as T) : (undefined as T));
+            const isText = res.headers["content-type"]?.startsWith("text/");
+            resolve(isText ? (data as T) : data ? (JSON.parse(data) as T) : (undefined as T));
           } catch (err) {
             reject(err);
           }

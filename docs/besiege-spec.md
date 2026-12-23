@@ -85,11 +85,10 @@ rules:
 
 ## 5. Memory service
 
-Two independently keyed stores, not one table — they differ in when they fire and how they're authored:
+One store:
 
 | Key | Trigger | Authored |
 |---|---|---|
-| `campaign × task-definition` | Every dispatch for that step, regardless of outcome | Up front, per pipeline step — a playbook entry |
 | `campaign × failure-signature` | Only on retry-after-failure | Accumulates organically as agents hit new breakage |
 
 A failure signature is deliberately not tied to a step — the same signature (e.g. a lint rule) can recur across the groundwork step in one repo and the cleanup step in another, and should resolve to the same documented fix either way.
@@ -105,18 +104,7 @@ The core of Besiege. The unit of work isn't a PR list, it's a matrix: `campaign 
 | `lifecycle` | not-started · open · approved · changes-requested · merged · closed |
 | `ci` | passing / failing + which check + a pointer to a failure-signature record (not a copy of the failure) |
 | `review` | approval state, plus unaddressed-feedback flag — distinct from changes-requested, since a PR can be approved with a dangling nit |
-| `pending_tasks` | task-definition ids introduced after this PR existed, not yet confirmed applied |
 | `claim` | see §7 — active-agent lease, if any |
-
-### Retroactive tasks & batching
-
-Task-definitions carry a `since` timestamp. A task added mid-rollout — e.g. "update the READMEs" discovered from review feedback after the first batch had already merged — becomes `pending` automatically on every PR that predates it, with no new PR batch required for repos that'll be touched again anyway.
-
-Whenever an agent is dispatched to a PR for *any* reason, the daemon bundles the primary task plus all outstanding `pending_tasks` into the injected context: fixing a failing lint check becomes "fix the lint check; also apply the pending README update" — one CI run pays for both. Piggybacked work should land as its own commit within the PR, not folded into the primary diff, so it stays inspectable.
-
-> **Completeness gap:** opportunistic batching only fires when a PR gets touched again for some other reason. A PR that's already merged and green will carry `pending_tasks` forever with nothing to trigger it. This needs a scheduled *campaign closeout* sweep — one pass over every repo with outstanding pending tasks, batched into a single new PR per repo — as the completeness backstop. Batching is the efficiency layer; the sweep is what guarantees the work actually finishes.
-
-Completion isn't inferred from a diff — the agent reports back, in structured output at session end, exactly which `pending_tasks` ids it closed, and the daemon flips their state from that report.
 
 ### Sync engine
 
@@ -144,7 +132,7 @@ Claude Code's `Notification` hook fires when a session is idle and waiting on in
 
 ## 9. Agent-facing interface
 
-The internal representation is exposed to agents as an MCP tool — `pr_state(repo, campaign)`, `pending_tasks(repo)`, `failure_pattern(signature)` — paired with an always-on injected instruction to prefer it over raw `gh` / GitHub API calls for state reads, purely for rate-limit conservation at fleet scale.
+The internal representation is exposed to agents as an MCP tool — `pr_state(repo, campaign)`, `failure_pattern(signature)` — paired with an always-on injected instruction to prefer it over raw `gh` / GitHub API calls for state reads, purely for rate-limit conservation at fleet scale.
 
 This is a preference, not a restriction: agents still use `gh`/git directly for anything the cache doesn't hold — full diff content, PR descriptions, and all actual writes (pushing commits, opening PRs). The internal representation is the fast path for state, not a replacement for GitHub as the write target.
 
@@ -166,5 +154,4 @@ Both front-ends are clients of the same daemon API — no orchestration logic li
 
 - **Claim enforcement** — stays advisory while dispatch is human-initiated. Revisit if/when dispatch becomes automated and double-work risk rises.
 - **GUI/TUI update model** — push updates from the daemon vs. poll-on-open/on-interval from each client — not yet decided.
-- **Task-definition lifecycle** — how a task-definition itself gets authored and retired mid-campaign hasn't been specified — only that it carries a `since` marker.
-- **Closed-campaign retention** — no pruning/archival policy yet for campaigns that have finished their closeout sweep.
+- **Closed-campaign retention** — no pruning/archival policy yet for finished campaigns.

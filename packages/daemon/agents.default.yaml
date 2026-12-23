@@ -3,11 +3,13 @@
 # it's joined on top of these by name, so a custom entry with the same name
 # overrides the default entirely, and any other name is just added.
 #
-# Fields: name (required), binary (required), yoloFlag, mcpConfigFlag,
+# Fields: name (required), binary (required), yoloFlag, promptArgs, mcpConfigFlag,
 # sessionIdFlag, resumeFlag, mcpRegisterCommand, sessionIdFromWorkspaceCache,
 # sessionIdFromRolloutDir, host (all optional). host pins the adapter's sessions
 # to one fleet host (read on the control plane, which places them). mcpConfigFlag/sessionIdFlag/resumeFlag are argv templates —
-# {path} and {sessionId} get substituted at launch time.
+# {path} and {sessionId} get substituted at launch time. promptArgs opens an
+# interactive session with a first message ({prompt}); without it an agent
+# can't be started on a task.
 #
 # mcpRegisterCommand/sessionIdFromWorkspaceCache exist for CLIs that don't
 # fit the argv-flag model at all: agy has no --mcp-config-style flag (MCP
@@ -21,18 +23,22 @@
   mcpConfigFlag: "--mcp-config {path}"
   sessionIdFlag: "--session-id {sessionId}"
   resumeFlag: "--resume {sessionId}"
+  promptArgs: "-- {prompt}"
 - name: Codex
   binary: codex
   yoloFlag: --dangerously-bypass-approvals-and-sandbox
   resumeFlag: "resume {sessionId}"
+  promptArgs: "-- {prompt}"
   mcpRegisterCommand: "mcp add besiege -- {execPath} {mcpEntryPoint}"
   sessionIdFromRolloutDir: "~/.codex/sessions"
 - name: OpenCode
   binary: opencode
   yoloFlag: --auto
+  promptArgs: "--prompt {prompt}"
 - name: Antigravity (agy)
   binary: agy
   yoloFlag: --dangerously-skip-permissions
   resumeFlag: "--conversation {sessionId}"
+  promptArgs: "--prompt-interactive {prompt}"
   mcpRegisterCommand: "mcp add besiege {execPath} {mcpEntryPoint}"
   sessionIdFromWorkspaceCache: "~/.gemini/antigravity-cli/cache/last_conversations.json"

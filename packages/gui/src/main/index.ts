@@ -27,23 +27,22 @@ import {
   fetchConfigRules,
   fetchFleet,
   fetchDaemonHealth,
-  createTask,
   fetchDirectory,
   fetchFile,
+  completeTask,
   fetchGalleries,
+  fetchTasks,
   fetchLayouts,
   saveFile,
   fetchNotifications,
   fetchStatusUpdates,
   fetchRepos,
   fetchSteps,
-  fetchTasks,
   getTerminalByAgentSession,
   killTerminal,
   listAllSessions,
   listTerminals,
   releasePrClaim,
-  retireTask,
   setRepoPinned,
   triggerCampaignSync,
   updateCampaign,
@@ -51,8 +50,6 @@ import {
   updateFleetService,
   updateLayout,
   updateStep,
-  updateTask,
-  deleteTask,
 } from "./daemon-client.js";
 import { daemonHttpTarget } from "./daemon-paths.js";
 import * as terminalBridge from "./terminal-bridge.js";
@@ -240,22 +237,6 @@ daemonHandle("campaigns:archive", (id: number) => archiveCampaign(id));
 daemonHandle("campaigns:unarchive", (id: number) => unarchiveCampaign(id));
 daemonHandle("campaigns:delete", (id: number) => deleteCampaign(id));
 
-daemonHandle("tasks:list", (campaignId: number, stepId: number) => fetchTasks(campaignId, stepId));
-daemonHandle("tasks:create", (campaignId: number, stepId: number, name: string, context: string) =>
-  createTask(campaignId, stepId, name, context),
-);
-daemonHandle("tasks:retire", (campaignId: number, stepId: number, taskId: number) =>
-  retireTask(campaignId, stepId, taskId),
-);
-daemonHandle(
-  "tasks:update",
-  (campaignId: number, stepId: number, taskId: number, fields: Record<string, unknown>) =>
-    updateTask(campaignId, stepId, taskId, fields),
-);
-daemonHandle("tasks:delete", (campaignId: number, stepId: number, taskId: number) =>
-  deleteTask(campaignId, stepId, taskId),
-);
-
 daemonHandle("claims:release", (prId: number) => releasePrClaim(prId));
 
 daemonHandle("terminals:list-all", () => listAllSessions());
@@ -271,7 +252,8 @@ daemonHandle(
     extraArgs: string | undefined,
     resumeFromTerminalId: number | undefined,
     host: string | undefined,
-  ) => createTerminal(campaignId, cwd, label, agentAdapterName, yolo, extraArgs, resumeFromTerminalId, host),
+    taskSlug: string | undefined,
+  ) => createTerminal(campaignId, cwd, label, agentAdapterName, yolo, extraArgs, resumeFromTerminalId, host, taskSlug),
 );
 daemonHandle("terminals:kill", (id: number) => killTerminal(id));
 daemonHandle("terminals:byAgentSession", (agentSessionId: string) => getTerminalByAgentSession(agentSessionId));
@@ -292,6 +274,8 @@ daemonHandle("files:write", (host: string | null, path: string, content: string,
   saveFile(host, path, content, expectedMtimeMs),
 );
 
+daemonHandle("tasks:list", () => fetchTasks());
+daemonHandle("tasks:complete", (slug: string) => completeTask(slug));
 daemonHandle("galleries:list", (campaignId: number) => fetchGalleries(campaignId));
 
 ipcMain.handle("terminal:open", (event, id: number) => {

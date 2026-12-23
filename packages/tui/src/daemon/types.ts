@@ -95,15 +95,6 @@ export interface CampaignRepo {
   createdAt: string;
 }
 
-export interface TaskDefinition {
-  id: number;
-  stepId: number;
-  name: string;
-  context: string;
-  retiredAt: string | null;
-  createdAt: string;
-}
-
 export type PrLifecycle = "not-started" | "open" | "approved" | "changes-requested" | "merged" | "closed";
 export type CiStatus = "unknown" | "running" | "passing" | "failing";
 export type ReviewState = "missing" | "changes-requested" | "approved";
@@ -128,17 +119,6 @@ export interface PrGridRow extends Pr {
   repoName: string;
   stepName: string | null;
   stepOrder: number | null;
-  pendingTasksCount: number;
-}
-
-export interface PrPendingTask {
-  id: number;
-  prId: number;
-  taskDefinitionId: number;
-  taskName: string;
-  taskContext: string;
-  closedAt: string | null;
-  createdAt: string;
 }
 
 export interface PrClaim {

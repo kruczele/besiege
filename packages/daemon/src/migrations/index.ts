@@ -678,7 +678,7 @@ export const migrations: Migration[] = [
     sql: "-- seed-update-only migration, see BESIEGE_ORIENTATION_RULE_0036 below (updated via `after`)",
     after: (db) => {
       db.prepare("UPDATE config_rules SET context = ? WHERE pattern = '*' AND context = ?").run(
-        BESIEGE_ORIENTATION_RULE,
+        BESIEGE_ORIENTATION_RULE_0037,
         BESIEGE_ORIENTATION_RULE_0036,
       );
     },
@@ -819,6 +819,22 @@ export const migrations: Migration[] = [
       ).run(GALLERY_RULE, new Date().toISOString());
     },
   },
+  {
+    name: "0046_terminal_session_task",
+    sql: "ALTER TABLE terminal_sessions ADD COLUMN task_slug TEXT;",
+  },
+  {
+    // Per-step tasks are gone (their tables stay, unused, so nothing written
+    // there is lost); create_task now hands work to another session.
+    name: "0047_besiege_orientation_rule_tasks",
+    sql: "-- seed-update-only migration, see BESIEGE_ORIENTATION_RULE below (updated via `after`)",
+    after: (db) => {
+      db.prepare("UPDATE config_rules SET context = ? WHERE pattern = '*' AND context = ?").run(
+        BESIEGE_ORIENTATION_RULE,
+        BESIEGE_ORIENTATION_RULE_0037,
+      );
+    },
+  },
 ];
 
 // Seeded as a besiege_only '*' rule, like the orientation rule below — plain
@@ -927,8 +943,8 @@ const BESIEGE_ORIENTATION_RULE_0036 = `You're running inside Besiege, a daemon-b
 
 This rule was seeded by Besiege and applies everywhere (pattern '*'). Edit or delete it from the Edicts tab if it stops being accurate.`;
 
-// Current version — what 0037 updates a still-unedited row to.
-const BESIEGE_ORIENTATION_RULE = `You're running inside Besiege, a daemon-backed console for coding-agent work across multiple repos in a campaign. A few things worth knowing:
+// What 0037 updated a still-unedited row to — frozen like the ones above.
+const BESIEGE_ORIENTATION_RULE_0037 = `You're running inside Besiege, a daemon-backed console for coding-agent work across multiple repos in a campaign. A few things worth knowing:
 
 - Environment: BESIEGE_CAMPAIGN_ID and BESIEGE_SESSION_ID identify this session; BESIEGE_STEP_ID/BESIEGE_PR_ID/BESIEGE_REPO are also set if you were dispatched against a specific PR.
 - The besiege MCP server, if wired into this session, exposes pr_state / pending_tasks / failure_pattern for reading campaign state, and claim_pr / release_pr / create_task / notify / register_pr for acting on it.
@@ -937,5 +953,18 @@ const BESIEGE_ORIENTATION_RULE = `You're running inside Besiege, a daemon-backed
 - register_pr and claim_pr aren't just for multi-repo rollouts — if the task is delivering a single feature behind one PR, register and claim that PR too, unprompted, as soon as it exists and you're on it. Same payoff at any scale: accurate board state and one-click access from the GUI, instead of a task that's invisible until someone asks.
 - Call notify any time a human needs to look: you're blocked or have a question, or you've finished the task you were given and it's ready for review — either way, notify goes straight into the operator's attention inbox instead of you just stopping silently.
 - If you find work that should apply to every PR in a step, not just the one you're on, register it with create_task instead of only fixing it locally.
+
+This rule was seeded by Besiege and applies everywhere (pattern '*'). Edit or delete it from the Edicts tab if it stops being accurate.`;
+
+// Current version — what 0047 updates a still-unedited row to.
+const BESIEGE_ORIENTATION_RULE = `You're running inside Besiege, a daemon-backed console for coding-agent work across multiple repos in a campaign. A few things worth knowing:
+
+- Environment: BESIEGE_CAMPAIGN_ID and BESIEGE_SESSION_ID identify this session; BESIEGE_STEP_ID/BESIEGE_PR_ID/BESIEGE_REPO are also set if you were dispatched against a specific PR.
+- The besiege MCP server, if wired into this session, exposes pr_state / failure_pattern for reading campaign state, and claim_pr / release_pr / notify / register_pr for acting on it.
+- Once you've actually opened a PR (e.g. after \`gh pr create\`), call register_pr — that's the only way the daemon learns it exists at all. It takes a list, so if you're working across many repos, register them all in one call instead of one call each. A repo doesn't need to be registered in the campaign beforehand — register_pr (and claim_pr) add it automatically the first time you mention it.
+- Once you know which (repo, step) you're actually working on, call claim_pr — that's what makes you show up with real PR context on the campaign's Army tab. It's cheap and advisory, so call it as soon as you know, not only once you're sure. step is optional on both, same as register_pr — leave it out rather than inventing a step name for a task that doesn't actually have one; only pass a real step when the campaign genuinely organizes work into pipeline stages.
+- register_pr and claim_pr aren't just for multi-repo rollouts — if the task is delivering a single feature behind one PR, register and claim that PR too, unprompted, as soon as it exists and you're on it. Same payoff at any scale: accurate board state and one-click access from the GUI, instead of a task that's invisible until someone asks.
+- Call notify any time a human needs to look: you're blocked or have a question, or you've finished the task you were given and it's ready for review — either way, notify goes straight into the operator's attention inbox instead of you just stopping silently.
+- If a subtask is big enough to deserve its own session instead of a subagent, offer to write it down with create_task. The user can then start another agent on it, on any machine.
 
 This rule was seeded by Besiege and applies everywhere (pattern '*'). Edit or delete it from the Edicts tab if it stops being accurate.`;

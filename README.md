@@ -34,8 +34,9 @@ It works with **Claude Code**, **Codex**, **OpenCode** and **Antigravity (`agy`)
 | 📥 **Inbox** | Agent sessions that are blocked, waiting or done relay into one board, so you don't have to notice a specific terminal. |
 | 📜 **Edicts** | Your own path-scoped instructions for how agents behave under a directory glob, injected through the `SessionStart` hook. They never touch a shared `CLAUDE.md`/`AGENTS.md`, so they can't collide with a teammate's session. |
 | 💬 **Status bar** | A seeded edict has agents call the `report_status` MCP tool whenever they finish something; the newest one-two sentence summary ("We were working on org/repo#42: …", with a button per PR) sits in a bar at the bottom of that agent's own pane in the GUI grid. |
-| 🧠 **Campaign memory** | Per-step playbooks and failure-signature records carried into subsequent sessions. |
-| 🔌 **MCP interface** | `pr_state`, `pending_tasks`, `failure_pattern` and claim tools for agents — one call instead of three round-trips through the GitHub API. |
+| 🧠 **Campaign memory** | Failure-signature records carried into subsequent sessions. |
+| 📋 **Tasks** | An agent (or you) writes a big subtask down as a markdown file; pick it in the launcher along with an agent and a machine, and a new session reads it, tells you its plan and waits for your go-ahead. |
+| 🔌 **MCP interface** | `pr_state`, `failure_pattern`, task and claim tools for agents — one call instead of three round-trips through the GitHub API. |
 | 🛰 **Fleet** | Run sessions on whichever of your machines has room, attach to any of them from anywhere, share loopback services between hosts. [Details below.](#fleet-many-machines-one-control-plane) |
 | 🖥 **Electron GUI + web UI** | A drag-and-drop terminal grid (WebGL-rendered), plus the same UI served over HTTP for an ordinary browser. |
 
@@ -206,7 +207,6 @@ Wire the hooks from [`packages/daemon/README.md`](packages/daemon/README.md) to 
 
 This is a working daemon + GUI, actively evolving — not a finished product. Some of what the spec describes isn't built yet, and a few things that are built are intentionally provisional. Called out explicitly rather than left for you to discover:
 
-- **No campaign closeout sweep.** A task added to a step after some of its PRs already merged only becomes `pending` on those PRs opportunistically — if the PR never gets touched again for an unrelated reason, that pending task just sits there forever. The scheduled sweep needed to actually guarantee completion (see [`docs/besiege-spec.md`](docs/besiege-spec.md#6-pr-tracking)) doesn't exist yet.
 - **CI failure → memory linkage is half-wired.** Failure-signature records work fine on their own (create/lookup via the `failure_pattern` MCP tool), but the PR record's `ci_failure_signature_id` column — meant to point a failing PR at the matching signature automatically — isn't set by any code path yet. The two systems don't talk to each other yet.
 - **Claims are advisory, not enforced.** Nothing stops a second agent from being dispatched to a PR someone else already claimed. Deliberate for now (dispatch is human-initiated), but worth knowing before you assume it's a safety net.
 - **TUI (`packages/tui`) is an early-stage spike**, not at "full functional parity" with the GUI the spec calls for, and not wired into the root `pnpm dev`/`pnpm dev:*` scripts. Its own code notes that PTY pane full-screen rendering hasn't actually been verified against a live terminal yet.

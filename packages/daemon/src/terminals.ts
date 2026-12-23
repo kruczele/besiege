@@ -47,6 +47,8 @@ export interface TerminalSessionRow {
   placement_note: string | null;
   placed_at: string | null;
   peak_rss_bytes: number | null;
+  // The task (tasks.ts) this session was started to work on.
+  task_slug: string | null;
 }
 
 export function sessionHost(row: Pick<TerminalSessionRow, "host_id">): string {
@@ -63,6 +65,7 @@ export interface SpawnRequest {
   origin: string | null;
   host?: string;
   requires?: string[];
+  taskSlug?: string;
   // Continue this session's agent conversation. Pins placement to its host,
   // since that's where the agent CLI keeps the transcript.
   resumeFrom?: TerminalSessionRow;
@@ -80,8 +83,8 @@ function insertRow(db: Database.Database, req: SpawnRequest): number {
     .prepare(
       `INSERT INTO terminal_sessions
          (campaign_id, label, cwd, status, created_at, agent_adapter_name, yolo, extra_args,
-          agent_session_id, resume_session_id, placement_status)
-       VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, 'placing')`,
+          agent_session_id, resume_session_id, task_slug, placement_status)
+       VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, 'placing')`,
     )
     .run(
       req.campaignId,
@@ -97,6 +100,7 @@ function insertRow(db: Database.Database, req: SpawnRequest): number {
       // claims made before and after tie back to the same logical session.
       prior?.agent_session_id ?? randomUUID(),
       prior?.resume_session_id ?? null,
+      prior?.task_slug ?? req.taskSlug ?? null,
     );
   return Number(info.lastInsertRowid);
 }
@@ -108,6 +112,7 @@ function specFor(row: TerminalSessionRow, placement: Placement, resume: boolean)
     adapterName: row.agent_adapter_name ?? undefined,
     yolo: Boolean(row.yolo),
     extraArgs: row.extra_args ?? undefined,
+    taskSlug: row.task_slug ?? undefined,
     sessionId: row.agent_session_id!,
     resume: resume ? { resumeSessionId: row.resume_session_id } : undefined,
     env: placement.env,

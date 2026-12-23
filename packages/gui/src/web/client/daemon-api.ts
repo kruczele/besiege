@@ -14,12 +14,12 @@ import type {
   FleetOverview,
   FleetServiceInput,
   Gallery,
+  Task,
   Notification,
   SessionOverview,
   StatusUpdate,
   PaneNode,
   PrGridRow,
-  TaskDefinition,
   TerminalLayout,
   TerminalSession,
 } from "../../shared/types.js";
@@ -89,20 +89,6 @@ export const updateStep = (campaignId: number, stepId: number, name: string) =>
 export const deleteStep = (campaignId: number, stepId: number) =>
   callDaemon<void>("DELETE", `/campaigns/${campaignId}/steps/${stepId}`);
 
-export const fetchTasks = (campaignId: number, stepId: number) =>
-  callDaemon<TaskDefinition[]>("GET", `/campaigns/${campaignId}/steps/${stepId}/tasks`);
-export const createTask = (campaignId: number, stepId: number, name: string, context: string) =>
-  callDaemon<TaskDefinition>("POST", `/campaigns/${campaignId}/steps/${stepId}/tasks`, { name, context });
-export const retireTask = (campaignId: number, stepId: number, taskId: number) =>
-  callDaemon<TaskDefinition>("POST", `/campaigns/${campaignId}/steps/${stepId}/tasks/${taskId}/retire`);
-export const updateTask = (
-  campaignId: number,
-  stepId: number,
-  taskId: number,
-  fields: Partial<{ name: string; context: string }>,
-) => callDaemon<TaskDefinition>("PATCH", `/campaigns/${campaignId}/steps/${stepId}/tasks/${taskId}`, fields);
-export const deleteTask = (campaignId: number, stepId: number, taskId: number) =>
-  callDaemon<void>("DELETE", `/campaigns/${campaignId}/steps/${stepId}/tasks/${taskId}`);
 
 export const fetchCampaignPrs = (campaignId: number, filter?: "needs-me") =>
   callDaemon<PrGridRow[]>("GET", `/campaigns/${campaignId}/prs${filter ? `?filter=${filter}` : ""}`);
@@ -131,6 +117,7 @@ export const createTerminal = (
   extraArgs?: string,
   resumeFromTerminalId?: number,
   host?: string,
+  taskSlug?: string,
 ) =>
   callDaemon<TerminalSession>("POST", `/campaigns/${campaignId}/terminals`, {
     cwd,
@@ -140,6 +127,7 @@ export const createTerminal = (
     extraArgs,
     resumeFromTerminalId,
     host,
+    taskSlug,
   });
 export const killTerminal = (id: number) => callDaemon<{ ok: boolean }>("POST", `/terminals/${id}/kill`);
 export const getTerminalByAgentSession = (agentSessionId: string) =>
@@ -167,5 +155,8 @@ export const fetchDirectory = (host: string | null, path: string) =>
 export const callOverseer = <T>(path: string, body?: object) =>
   callDaemon<T>(body === undefined ? "GET" : "POST", `/overseer${path}`, body);
 
+export const fetchTasks = () => callDaemon<Task[]>("GET", "/tasks");
+export const completeTask = (slug: string) =>
+  callDaemon<{ ok: boolean }>("POST", `/tasks/${encodeURIComponent(slug)}/complete`);
 export const fetchGalleries = (campaignId: number) =>
   callDaemon<Gallery[]>("GET", `/campaigns/${campaignId}/galleries`);
