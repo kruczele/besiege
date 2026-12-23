@@ -4,6 +4,7 @@
 // daemon, or another one reached over its /exec/* API.
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
+import { findAgentConfig } from "./agent-config.js";
 import { choosePlacement, fleetToken, hostUrl, PlacementError, type Placement, type PlacementRequest } from "./fleet.js";
 import type { Heartbeat } from "./heartbeat.js";
 import { hostId as selfId } from "./host.js";
@@ -177,7 +178,9 @@ function placementRequest(req: SpawnRequest): PlacementRequest {
   return {
     adapterName: req.agentAdapterName ?? null,
     origin: req.origin,
-    host: req.resumeFrom ? sessionHost(req.resumeFrom) : req.host,
+    host: req.resumeFrom
+      ? sessionHost(req.resumeFrom)
+      : (req.host ?? (req.agentAdapterName ? findAgentConfig(req.agentAdapterName)?.host : undefined)),
     pinned: !!req.resumeFrom,
     requires: req.requires ?? [],
   };
