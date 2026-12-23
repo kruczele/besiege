@@ -34,6 +34,12 @@ export interface AgentConfig {
   // (codex: ~/.codex/sessions/YYYY/MM/DD/) whose first line is a
   // session_meta record carrying the conversation id and cwd.
   sessionIdFromRolloutDir?: string;
+  // Always place this adapter's sessions on this host (a fleet host id)
+  // instead of letting the scheduler choose. For agents that only work where
+  // their data lives. A host named in the spawn request still wins, and
+  // resuming a session stays pinned to its original host. Read by the
+  // control plane, which does the placing, so it only needs to be set there.
+  host?: string;
 }
 
 // Same anchor logic as terminals.ts's MCP_ENTRY_POINT: this module runs as
