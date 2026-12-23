@@ -10,6 +10,9 @@ import { getJson, postJson, readStdin } from "./client.js";
 
 interface AgyPreInvocationInput {
   invocationNum?: number;
+  conversationId?: string;
+  // The user's own conversation when this one is a subagent's.
+  rootConversationId?: string;
   workspacePaths?: string[];
   transcriptPath?: string;
 }
@@ -48,18 +51,23 @@ async function isAlreadyInjected(input: AgyPreInvocationInput, context: string):
 async function main() {
   const raw = await readStdin();
 
-  // Same proof-of-wiring signal as session-start.ts, see hook-health.ts.
-  const besiegeSessionId = process.env.BESIEGE_SESSION_ID;
-  if (besiegeSessionId) {
-    postJson(`/terminal-sessions/by-agent-session/${encodeURIComponent(besiegeSessionId)}/hook-confirm`, {}).catch(
-      () => {},
-    );
-  }
-
-  let input: AgyPreInvocationInput;
+  let input: AgyPreInvocationInput | undefined;
   try {
     input = JSON.parse(raw);
   } catch {
+    // Still worth confirming below that the hook ran.
+  }
+
+  // Same proof-of-wiring signal as session-start.ts, see hook-health.ts. Also
+  // tells Besiege which conversation to resume.
+  const besiegeSessionId = process.env.BESIEGE_SESSION_ID;
+  if (besiegeSessionId) {
+    postJson(`/terminal-sessions/by-agent-session/${encodeURIComponent(besiegeSessionId)}/hook-confirm`, {
+      conversationId: input?.rootConversationId || input?.conversationId,
+    }).catch(() => {});
+  }
+
+  if (!input) {
     console.log("{}");
     return;
   }

@@ -235,6 +235,15 @@ function resumeHereSync(db: Database.Database, prior: TerminalSessionRow): numbe
   }
 }
 
+// Only fills a gap: a host infers this id from files, so it must not replace
+// one the agent's own hook reported.
+function fillResumeId(db: Database.Database, id: number, resumeSessionId: string): void {
+  db.prepare("UPDATE terminal_sessions SET resume_session_id = ? WHERE id = ? AND resume_session_id IS NULL").run(
+    resumeSessionId,
+    id,
+  );
+}
+
 // Mirrors exits and discovered resume ids of PTYs on this host into rows.
 // Exec ids are globally unique, so a PTY this daemon runs for a remote
 // control plane simply matches no row here.
@@ -245,7 +254,7 @@ export function watchLocalExecs(db: Database.Database): void {
       | undefined;
     if (!row) return;
     if (event.type === "exit") markExited(db, row.id, event.exitCode);
-    else db.prepare("UPDATE terminal_sessions SET resume_session_id = ? WHERE id = ?").run(event.resumeSessionId, row.id);
+    else fillResumeId(db, row.id, event.resumeSessionId);
   });
 }
 
@@ -374,9 +383,7 @@ export async function reconcileHost(db: Database.Database, hb: Heartbeat, previo
     const exec = row.exec_id ? byExec.get(row.exec_id) : undefined;
     if (exec?.status === "active") {
       if (exec.rssBytes) updatePeak.run(exec.rssBytes, row.id);
-      if (exec.resumeSessionId && exec.resumeSessionId !== row.resume_session_id) {
-        db.prepare("UPDATE terminal_sessions SET resume_session_id = ? WHERE id = ?").run(exec.resumeSessionId, row.id);
-      }
+      if (exec.resumeSessionId) fillResumeId(db, row.id, exec.resumeSessionId);
     } else if (exec) {
       markExited(db, row.id, exec.exitCode);
     } else if (restarted) {

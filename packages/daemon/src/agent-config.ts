@@ -28,9 +28,8 @@ export interface AgentConfig {
   mcpRegisterCommand?: string;
   // For CLIs with no way to pre-assign/learn a conversation id at launch
   // (e.g. agy) — path to a JSON file (map of absolute cwd -> conversation
-  // id) that gets a fresh entry shortly after an interactive session
-  // starts, polled post-spawn to discover the id for resumeFlag. See
-  // terminals.ts. "~" is expanded the same way cwd is.
+  // id) that gets a fresh entry on a session's first prompt, polled
+  // post-spawn to discover the id for resumeFlag. See pty-host.ts. "~" is expanded the same way cwd is.
   sessionIdFromWorkspaceCache?: string;
   // Same purpose as sessionIdFromWorkspaceCache, for CLIs that persist each
   // conversation as a rollout-*.jsonl file under a date-sharded directory
