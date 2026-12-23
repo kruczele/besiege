@@ -45,6 +45,18 @@ export interface StatusUpdate {
   createdAt: string;
 }
 
+export interface Gallery {
+  id: number;
+  campaignId: number;
+  sessionId: string;
+  hostId: string;
+  slug: string;
+  title: string;
+  images: { name: string; caption: string | null; sha256: string }[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type DaemonResult<T> = { ok: true; result: T } | { ok: false; error: string };
 
 export interface Campaign {

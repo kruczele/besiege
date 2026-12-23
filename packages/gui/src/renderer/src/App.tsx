@@ -37,6 +37,7 @@ import type {
   DaemonResult,
   FleetHost,
   FleetOverview,
+  Gallery,
   Notification,
   OverseerNeed,
   PrGridRow,
@@ -46,10 +47,12 @@ import type {
 } from "../../shared/types.js";
 import { CommandPalette, usePaletteShortcut } from "./CommandPalette.js";
 import { FleetMap } from "./FleetMap.js";
+import { GalleryChip } from "./Gallery.js";
+import { LinkOverlay } from "./LinkOverlay.js";
 import { notificationIdOf, openNeeds, OverseerPanel, useOverseer } from "./OverseerPanel.js";
 import { mostUrgent, sessionTitle, useActivityById, useSessionOverview } from "./sessions.js";
 import { TerminalsMain } from "./Terminals.js";
-import { ActivityDot, Collapse, EmptyState } from "./ui.js";
+import { ActivityDot, CampaignIcon, Collapse, EmptyState } from "./ui.js";
 import favicon from "../../web/client/public/favicon.png";
 
 const POLL_FAST = 3000;
@@ -208,6 +211,7 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
           onJump={jumpToSession}
         />
       )}
+      <LinkOverlay />
       <div className={`shell${sidebar.dragging ? " resizing" : ""}`}>
         {sidebar.collapsed && (
           <div className="sidebar-rail">
@@ -253,9 +257,11 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
                       selected={campaign.id === activeCampaignId}
                       onClick={() => openFromRail(campaign.id, callers)}
                     >
-                      <span className={campaign.icon ? "campaign-icon" : "campaign-initials"}>
-                        {campaign.icon ?? initials(campaign.name)}
-                      </span>
+                      {campaign.icon ? (
+                        <CampaignIcon icon={campaign.icon} />
+                      ) : (
+                        <span className="campaign-initials">{initials(campaign.name)}</span>
+                      )}
                     </RailItem>
                   );
                 })}
@@ -568,8 +574,13 @@ function CampaignStepper({
 }) {
   const index = campaigns.findIndex((c) => c.id === selectedId);
   const current = campaigns[index];
-  const name = current ? [current.icon, current.name].filter(Boolean).join(" ") : "Besiege";
-  if (campaigns.length < 2) return <span className="title-bar-label">{name}</span>;
+  const name = current?.name ?? "Besiege";
+  const label = (
+    <span className="title-bar-label" title={name} aria-live="polite">
+      {current?.icon && <CampaignIcon icon={current.icon} />} {name}
+    </span>
+  );
+  if (campaigns.length < 2) return label;
 
   // A jump can land on a campaign that isn't listed (archived); step in from the ends.
   const previous = campaigns.at(index === -1 ? -1 : index - 1)!;
@@ -584,9 +595,7 @@ function CampaignStepper({
       >
         <ChevronLeft size={14} />
       </button>
-      <span className="title-bar-label" title={name} aria-live="polite">
-        {name}
-      </span>
+      {label}
       <button
         aria-label={`Next campaign: ${next.name}`}
         title={`Next: ${next.name}`}
@@ -958,7 +967,7 @@ function CampaignPicker({
           onClick={() => onSelect(c.id)}
         >
           <ActivityDot activity={busiest(c.id)} />
-          {c.icon && <span className="campaign-icon">{c.icon}</span>}
+          {c.icon && <CampaignIcon icon={c.icon} />}
           {c.name}
         </button>
       ))}
@@ -968,8 +977,25 @@ function CampaignPicker({
 
 const ICON_SUGGESTIONS = ["🏰", "🚀", "🛡️", "⚔️", "🔥", "🧪", "🐛", "📦", "🌍", "💳", "📅", "📣", "🔒", "🎨", "📊", "🧹"];
 
+const ICON_PIXELS = 64;
+
+async function toIcon(file: File): Promise<string> {
+  const image = await createImageBitmap(file);
+  const scale = Math.min(ICON_PIXELS / image.width, ICON_PIXELS / image.height);
+  const width = image.width * scale;
+  const height = image.height * scale;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = ICON_PIXELS;
+  const context = canvas.getContext("2d")!;
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, (ICON_PIXELS - width) / 2, (ICON_PIXELS - height) / 2, width, height);
+  image.close();
+  return canvas.toDataURL("image/png");
+}
+
 function CampaignIconForm({ campaign, onSaved }: { campaign: Campaign; onSaved: () => void }) {
-  const [icon, setIcon] = useState(campaign.icon ?? "");
+  const [icon, setIcon] = useState(campaign.icon?.startsWith("data:") ? "" : (campaign.icon ?? ""));
+  const fileInput = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
 
   const save = async (value: string | null) => {
@@ -978,12 +1004,18 @@ function CampaignIconForm({ campaign, onSaved }: { campaign: Campaign; onSaved: 
     else setError(res.error);
   };
 
+  const saveImage = async (file: File) => {
+    const image = await toIcon(file).catch(() => null);
+    if (image) await save(image);
+    else setError(`Couldn't read ${file.name} as an image`);
+  };
+
   return (
     <form
       className="campaign-icon-form"
       onSubmit={(e) => {
         e.preventDefault();
-        void save(icon.trim() || null);
+        void save(icon.trim());
       }}
     >
       <div className="campaign-icon-suggestions">
@@ -1000,7 +1032,23 @@ function CampaignIconForm({ campaign, onSaved }: { campaign: Campaign; onSaved: 
           value={icon}
           onChange={(e) => setIcon(e.target.value)}
         />
-        <button type="submit">Save</button>
+        <button type="submit" disabled={!icon.trim()}>
+          Save
+        </button>
+        <button type="button" onClick={() => fileInput.current?.click()}>
+          Image…
+        </button>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void saveImage(file);
+          }}
+        />
         {campaign.icon && (
           <button type="button" onClick={() => void save(null)}>
             Remove
@@ -1073,6 +1121,7 @@ function CampaignsPanel({
   const [steps, setSteps] = useState<CampaignStep[]>([]);
   const [prs, setPrs] = useState<PrGridRow[]>([]);
   const [repos, setRepos] = useState<CampaignRepo[]>([]);
+  const [galleries, setGalleries] = useState<Gallery[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [syncStartedAt, setSyncStartedAt] = useState<number | null>(null);
   const [showNewForm, setShowNewForm] = useState(false);
@@ -1090,15 +1139,17 @@ function CampaignsPanel({
     let cancelled = false;
 
     const load = async () => {
-      const [stepsRes, prsRes, reposRes] = await Promise.all([
+      const [stepsRes, prsRes, reposRes, galleriesRes] = await Promise.all([
         window.api.listSteps(selectedId),
         window.api.listCampaignPrs(selectedId, false),
         window.api.listRepos(selectedId),
+        window.api.listGalleries(selectedId),
       ]);
       if (cancelled) return;
       if (stepsRes.ok) setSteps(stepsRes.result);
       if (prsRes.ok) setPrs(prsRes.result);
       if (reposRes.ok) setRepos(reposRes.result);
+      setGalleries(galleriesRes.ok ? galleriesRes.result : []);
     };
 
     load();
@@ -1262,6 +1313,14 @@ function CampaignsPanel({
                 </button>
               </div>
             ))}
+        </div>
+      )}
+
+      {galleries.length > 0 && (
+        <div className="campaign-galleries">
+          {galleries.map((g) => (
+            <GalleryChip key={g.id} gallery={g} />
+          ))}
         </div>
       )}
 

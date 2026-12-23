@@ -1,5 +1,6 @@
-import { app, BrowserWindow, ipcMain, nativeImage, shell } from "electron";
+import { app, BrowserWindow, ipcMain, nativeImage, protocol, shell } from "electron";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { join } from "node:path";
 import {
   acknowledgeNotification,
@@ -29,6 +30,7 @@ import {
   createTask,
   fetchDirectory,
   fetchFile,
+  fetchGalleries,
   fetchLayouts,
   saveFile,
   fetchNotifications,
@@ -52,6 +54,7 @@ import {
   updateTask,
   deleteTask,
 } from "./daemon-client.js";
+import { daemonHttpTarget } from "./daemon-paths.js";
 import * as terminalBridge from "./terminal-bridge.js";
 import type { FleetServiceInput, PaneNode } from "../shared/types.js";
 
@@ -105,6 +108,39 @@ function saveWindowState(win: BrowserWindow): void {
   }
 }
 
+// Anything else (about:, file:, app schemes) is never a link the user meant to
+// follow, and Windows answers unknown schemes with a "get an app" dialog.
+function openInBrowser(url: string): void {
+  if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+}
+
+const GALLERY_TIMEOUT_MS = 30_000;
+
+function fetchGalleryImage(url: string): Promise<Response> {
+  const { pathname, search } = new URL(url);
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { ...daemonHttpTarget(), path: `/local/gallery${pathname}${search}`, timeout: GALLERY_TIMEOUT_MS },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("error", reject);
+        res.on("end", () =>
+          resolve(
+            new Response(Buffer.concat(chunks), {
+              status: res.statusCode,
+              headers: { "Content-Type": res.headers["content-type"] ?? "application/octet-stream" },
+            }),
+          ),
+        );
+      },
+    );
+    req.on("timeout", () => req.destroy(new Error("daemon request timed out")));
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 function createWindow(): void {
   const saved = loadWindowState();
 
@@ -130,7 +166,7 @@ function createWindow(): void {
   // PR board links (target="_blank") would otherwise spawn a bare in-app
   // Chromium window — route them to the OS browser instead.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    openInBrowser(url);
     return { action: "deny" };
   });
 
@@ -256,6 +292,8 @@ daemonHandle("files:write", (host: string | null, path: string, content: string,
   saveFile(host, path, content, expectedMtimeMs),
 );
 
+daemonHandle("galleries:list", (campaignId: number) => fetchGalleries(campaignId));
+
 ipcMain.handle("terminal:open", (event, id: number) => {
   terminalBridge.attach(event.sender, id);
 });
@@ -270,7 +308,7 @@ ipcMain.handle("terminal:resize", (_event, id: number, cols: number, rows: numbe
 });
 
 ipcMain.handle("shell:open-external", (_event, url: string) => {
-  void shell.openExternal(url);
+  openInBrowser(url);
 });
 
 ipcMain.handle("window:minimize", (event) => {
@@ -304,7 +342,10 @@ ipcMain.handle("window:zoom-reset", (event) => {
   event.sender.setZoomLevel(0);
 });
 
+protocol.registerSchemesAsPrivileged([{ scheme: "besiege-gallery", privileges: { standard: true, secure: true } }]);
+
 app.whenReady().then(() => {
+  protocol.handle("besiege-gallery", (req) => fetchGalleryImage(req.url));
   // BrowserWindow's `icon` option is ignored on macOS — the dock icon is
   // set separately.
   if (process.platform === "darwin") app.dock?.setIcon(icon);

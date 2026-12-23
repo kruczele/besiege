@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import fastifyWebsocket from "@fastify/websocket";
 import type Database from "better-sqlite3";
+import { registerGalleryRoutes } from "./routes/gallery.js";
 import { registerHealthRoute } from "./routes/health.js";
 import { registerConfigRoutes } from "./routes/config.js";
 import { registerNotificationRoutes } from "./routes/notifications.js";
@@ -100,6 +101,7 @@ export async function buildServer(
   registerFileRoutes(app);
   registerFleetRoutes(app, db);
   registerTunnelRoutes(app);
+  registerGalleryRoutes(app, db);
   registerEventRoutes(app);
   registerOverseerRoutes(app);
 

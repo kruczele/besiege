@@ -10,6 +10,7 @@ import type {
   Activity,
   AgentAdapter,
   Campaign,
+  Gallery,
   PaneEditor,
   PaneNode,
   PaneNote,
@@ -31,6 +32,8 @@ import {
   type DropEdge,
 } from "./pane-tree.js";
 import FileBrowser from "./FileBrowser.js";
+import { GalleryChip } from "./Gallery.js";
+import { askToOpenLink } from "./LinkOverlay.js";
 import { mostUrgent } from "./sessions.js";
 import { MONO_FONT, terminalTheme } from "./theme.js";
 import { ActivityDot, EmptyState } from "./ui.js";
@@ -89,12 +92,13 @@ function createCachedTerminal(id: number): CachedTerminal {
     // so they fall back to a font with a different advance and misalign.
     fontFamily: MONO_FONT,
     theme: terminalTheme,
+    // xterm's defaults, here and for plain URLs below, show a confirm() dialog
+    // and open a blank window before navigating it, which Electron can't follow.
+    linkHandler: { activate: askToOpenLink },
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
-  // Default handler opens via window.open, which Electron's
-  // setWindowOpenHandler (main/index.ts) already routes to shell.openExternal.
-  term.loadAddon(new WebLinksAddon());
+  term.loadAddon(new WebLinksAddon(askToOpenLink));
   term.open(host);
 
   // Reserved pane-split/navigation combos must never reach the shell —
@@ -396,14 +400,23 @@ function openPrs(latest: StatusUpdate | undefined, claims: ActiveClaim[]) {
 
 // Agent-written "where things stand" summaries (report_status MCP tool, fed
 // by the global edict). Scoped to the pane's own agent: the newest sits in a
-// bar at the bottom of the pane, a few more behind the toggle, and its open
-// PRs in a row below.
-function PaneStatusBar({ updates, claims }: { updates: StatusUpdate[]; claims: ActiveClaim[] }) {
+// bar at the bottom of the pane, a few more behind the toggle, and its
+// galleries and open PRs in a row below.
+function PaneStatusBar({
+  updates,
+  claims,
+  galleries,
+}: {
+  updates: StatusUpdate[];
+  claims: ActiveClaim[];
+  galleries: Gallery[];
+}) {
   const [open, setOpen] = useState(false);
   const latest: StatusUpdate | undefined = updates[0];
   const older = updates.slice(1);
   const prs = openPrs(latest, claims);
-  if (!latest && prs.length === 0) return null;
+  const hasLinks = prs.length > 0 || galleries.length > 0;
+  if (!latest && !hasLinks) return null;
 
   return (
     <div className="status-bar">
@@ -433,13 +446,16 @@ function PaneStatusBar({ updates, claims }: { updates: StatusUpdate[]; claims: A
           )}
         </div>
       )}
-      {prs.length > 0 && (
+      {hasLinks && (
         <div
-          className="status-bar-prs"
+          className="status-bar-links"
           onWheel={(e) => {
             if (e.deltaX === 0) e.currentTarget.scrollLeft += e.deltaY;
           }}
         >
+          {galleries.map((g) => (
+            <GalleryChip key={g.id} gallery={g} />
+          ))}
           {prs.map((pr) => (
             <PrChip key={pr.url} {...pr} />
           ))}
@@ -518,6 +534,7 @@ function PaneView({
   defaultDir,
   claimsBySessionId,
   statusBySessionId,
+  galleries,
   activityById,
   activePaneId,
   dnd,
@@ -544,6 +561,7 @@ function PaneView({
   claimsBySessionId: Record<string, ActiveClaim[]>;
   // Newest-first report_status updates, keyed the same way.
   statusBySessionId: Record<string, StatusUpdate[]>;
+  galleries: Gallery[];
   // Keyed by terminal id. Empty when the daemon predates /terminal-sessions.
   activityById: Record<number, Activity>;
   activePaneId: string | null;
@@ -574,6 +592,7 @@ function PaneView({
         hosts={hosts}
         defaultDir={defaultDir}
         claimsBySessionId={claimsBySessionId}
+        galleries={galleries}
         statusBySessionId={statusBySessionId}
         activityById={activityById}
         activePaneId={activePaneId}
@@ -597,6 +616,7 @@ function PaneView({
   const adapter = session?.agentAdapterName != null ? adapters.find((a) => a.name === session.agentAdapterName) : undefined;
   const canResume = isExited && adapter?.resumeFlag != null && session?.agentSessionId != null;
   const paneStatus = session?.agentSessionId != null ? statusBySessionId[session.agentSessionId] ?? [] : [];
+  const paneGalleries = galleries.filter((g) => g.sessionId === session?.agentSessionId);
   const paneClaims = session?.agentSessionId != null ? claimsBySessionId[session.agentSessionId] ?? [] : [];
 
   const activity = session && !isExited ? activityById[session.id] : undefined;
@@ -680,7 +700,7 @@ function PaneView({
       ) : (
         <>
           <TerminalView id={session.id} onTitle={(title) => onTitle(session.id, title)} />
-          <PaneStatusBar updates={paneStatus} claims={paneClaims} />
+          <PaneStatusBar updates={paneStatus} claims={paneClaims} galleries={paneGalleries} />
         </>
       )}
     </div>
@@ -771,6 +791,7 @@ export function TerminalsMain({
 }) {
   const [campaign, setCampaign] = useState<Campaign | null>(null);
   const [sessions, setSessions] = useState<TerminalSession[]>([]);
+  const [galleries, setGalleries] = useState<Gallery[]>([]);
   const [claims, setClaims] = useState<ActiveClaim[]>([]);
   const [statusUpdates, setStatusUpdates] = useState<StatusUpdate[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -870,20 +891,23 @@ export function TerminalsMain({
     if (campaignId === null) {
       setSessions([]);
       setClaims([]);
+      setGalleries([]);
       return;
     }
     let cancelled = false;
 
     const poll = async () => {
-      const [sessionsRes, claimsRes, statusRes] = await Promise.all([
+      const [sessionsRes, claimsRes, statusRes, galleriesRes] = await Promise.all([
         window.api.listTerminals(campaignId),
         window.api.listCampaignClaims(campaignId),
         window.api.listStatusUpdates(200),
+        window.api.listGalleries(campaignId),
       ]);
       if (cancelled) return;
       if (sessionsRes.ok) setSessions(sessionsRes.result);
       if (claimsRes.ok) setClaims(claimsRes.result);
       if (statusRes.ok) setStatusUpdates(statusRes.result);
+      if (galleriesRes.ok) setGalleries(galleriesRes.result);
     };
 
     poll();
@@ -1219,6 +1243,7 @@ export function TerminalsMain({
             defaultDir={campaign?.defaultDir ?? null}
             claimsBySessionId={claimsBySessionId}
             statusBySessionId={statusBySessionId}
+            galleries={galleries}
             activityById={activityById}
             activePaneId={activePaneId}
             dnd={

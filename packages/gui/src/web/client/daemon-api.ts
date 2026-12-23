@@ -13,6 +13,7 @@ import type {
   FileContent,
   FleetOverview,
   FleetServiceInput,
+  Gallery,
   Notification,
   SessionOverview,
   StatusUpdate,
@@ -165,3 +166,6 @@ export const fetchDirectory = (host: string | null, path: string) =>
 // A body makes it a POST.
 export const callOverseer = <T>(path: string, body?: object) =>
   callDaemon<T>(body === undefined ? "GET" : "POST", `/overseer${path}`, body);
+
+export const fetchGalleries = (campaignId: number) =>
+  callDaemon<Gallery[]>("GET", `/campaigns/${campaignId}/galleries`);

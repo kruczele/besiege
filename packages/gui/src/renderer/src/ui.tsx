@@ -28,6 +28,15 @@ export function Collapse({ open, children }: { open: boolean; children: ReactNod
   );
 }
 
+// `icon` is an emoji, up to two characters, or an image as a data URL.
+export function CampaignIcon({ icon }: { icon: string }) {
+  return icon.startsWith("data:") ? (
+    <img className="campaign-icon" src={icon} alt="" />
+  ) : (
+    <span className="campaign-icon">{icon}</span>
+  );
+}
+
 function Castle() {
   return (
     <svg className="castle" viewBox="0 0 160 96" fill="none" aria-hidden="true">
