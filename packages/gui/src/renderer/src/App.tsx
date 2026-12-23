@@ -21,6 +21,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  SmilePlus,
   Square,
   Trash2,
   X,
@@ -37,6 +38,7 @@ import type {
   FleetHost,
   FleetOverview,
   Notification,
+  OverseerNeed,
   PrGridRow,
   SessionOverview,
   TaskDefinition,
@@ -96,6 +98,17 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
   };
   useEffect(() => {
     reloadCampaigns();
+    // Picks up changes made on other devices. Leaves the selection alone: a
+    // jump can select a campaign that isn't in this list.
+    let cancelled = false;
+    const id = setInterval(async () => {
+      const res = await window.api.listCampaigns(showArchived);
+      if (!cancelled && res.ok) setCampaigns(res.result);
+    }, POLL_GRID);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showArchived]);
   // Set by "Jump to agent" (Inbox, Army tab) — see TerminalsMain's
@@ -157,6 +170,19 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
 
   const sessions = useSessionOverview();
   const activityById = useActivityById(sessions);
+  const railCampaigns = campaigns.map((campaign) => ({
+    campaign,
+    ...callsFrom(campaign.id, openNeeds(overseer.data), alerts, sessions),
+  }));
+  // What no campaign icon accounts for, so that nothing goes unseen or is counted twice.
+  const otherAlerts = alerts.length - railCampaigns.reduce((sum, c) => sum + c.alerts, 0);
+  const otherNeeds = waiting - railCampaigns.reduce((sum, c) => sum + c.needs, 0);
+  const openFromRail = (campaignId: number, callers: number[]) => {
+    if (callers.length === 0) return setActiveCampaignId(campaignId);
+    const current = activeSessionId === null ? -1 : callers.indexOf(activeSessionId);
+    jumpToSession(campaignId, callers[(current + 1) % callers.length]);
+  };
+
   const [paletteOpen, setPaletteOpen] = useState(false);
   const togglePalette = useCallback(() => setPaletteOpen((o) => !o), []);
   usePaletteShortcut(togglePalette);
@@ -194,8 +220,8 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               <PanelLeftOpen size={16} />
             </button>
             <RailItem
-              label={alerts.length ? `Besiege: ${alerts.length} alert${alerts.length > 1 ? "s" : ""}` : "Besiege: no alerts"}
-              count={alerts.length}
+              label={otherAlerts ? `Besiege: ${otherAlerts} other alert${otherAlerts > 1 ? "s" : ""}` : "Besiege: no other alerts"}
+              count={otherAlerts}
               onClick={() => {
                 sidebar.toggle();
                 setOverseerExpanded(false);
@@ -205,8 +231,8 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               <img src={favicon} alt="" />
             </RailItem>
             <RailItem
-              label={overseer.data ? `Overseer: ${waiting} need${waiting === 1 ? "s" : ""} you, ${unread} unread` : "Overseer isn't running"}
-              count={waiting + unread}
+              label={overseer.data ? `Overseer: ${otherNeeds} other need${otherNeeds === 1 ? "s" : ""} you, ${unread} unread` : "Overseer isn't running"}
+              count={otherNeeds + unread}
               off={!overseer.data}
               onClick={() => {
                 sidebar.toggle();
@@ -215,6 +241,26 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
             >
               <Eye size={16} />
             </RailItem>
+            {railCampaigns.length > 0 && (
+              <div className="sidebar-rail-campaigns">
+                {railCampaigns.map(({ campaign, alerts, needs, callers }) => {
+                  const calls = alerts + needs;
+                  return (
+                    <RailItem
+                      key={campaign.id}
+                      label={calls ? `${campaign.name}: ${calls} need${calls === 1 ? "s" : ""} you` : campaign.name}
+                      count={calls}
+                      selected={campaign.id === activeCampaignId}
+                      onClick={() => openFromRail(campaign.id, callers)}
+                    >
+                      <span className={campaign.icon ? "campaign-icon" : "campaign-initials"}>
+                        {campaign.icon ?? initials(campaign.name)}
+                      </span>
+                    </RailItem>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
         <aside className="sidebar" hidden={sidebar.collapsed} style={{ flexBasis: sidebar.width }}>
@@ -325,21 +371,45 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
   );
 }
 
+// What in one campaign is waiting on the user, and the sessions to jump to for it.
+function callsFrom(campaignId: number, needs: OverseerNeed[], alerts: Notification[], sessions: SessionOverview[]) {
+  const ownNeeds = needs.filter((n) => n.campaignId === campaignId);
+  const alerting = alerts.flatMap(
+    (a) => sessions.find((s) => s.campaignId === campaignId && s.agentSessionId === a.sessionId)?.id ?? [],
+  );
+  const callers = [...new Set([...alerting, ...ownNeeds.flatMap((n) => n.sessionId ?? [])])];
+  return { alerts: alerting.length, needs: ownNeeds.length, callers };
+}
+
+function initials(name: string): string {
+  const words = name.match(/[\p{L}\p{N}]+/gu) ?? ["?"];
+  const letters = words.length > 1 ? words.slice(0, 2).map((w) => [...w][0]) : [...words[0]].slice(0, 2);
+  return letters.join("").toUpperCase();
+}
+
 function RailItem({
   label,
   count,
   off,
+  selected,
   onClick,
   children,
 }: {
   label: string;
   count: number;
   off?: boolean;
+  selected?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <button className={`sidebar-rail-item ${off ? "off" : ""}`} aria-label={label} title={label} onClick={onClick}>
+    <button
+      className={`sidebar-rail-item ${off ? "off" : ""} ${selected ? "selected" : ""}`}
+      aria-label={label}
+      aria-current={selected || undefined}
+      title={label}
+      onClick={onClick}
+    >
       {children}
       {count > 0 && <span className="rail-badge">{count > 99 ? "99+" : count}</span>}
     </button>
@@ -497,7 +567,8 @@ function CampaignStepper({
   onSelect: (id: number) => void;
 }) {
   const index = campaigns.findIndex((c) => c.id === selectedId);
-  const name = campaigns[index]?.name ?? "Besiege";
+  const current = campaigns[index];
+  const name = current ? [current.icon, current.name].filter(Boolean).join(" ") : "Besiege";
   if (campaigns.length < 2) return <span className="title-bar-label">{name}</span>;
 
   // A jump can land on a campaign that isn't listed (archived); step in from the ends.
@@ -887,10 +958,57 @@ function CampaignPicker({
           onClick={() => onSelect(c.id)}
         >
           <ActivityDot activity={busiest(c.id)} />
+          {c.icon && <span className="campaign-icon">{c.icon}</span>}
           {c.name}
         </button>
       ))}
     </div>
+  );
+}
+
+const ICON_SUGGESTIONS = ["🏰", "🚀", "🛡️", "⚔️", "🔥", "🧪", "🐛", "📦", "🌍", "💳", "📅", "📣", "🔒", "🎨", "📊", "🧹"];
+
+function CampaignIconForm({ campaign, onSaved }: { campaign: Campaign; onSaved: () => void }) {
+  const [icon, setIcon] = useState(campaign.icon ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async (value: string | null) => {
+    const res = await window.api.updateCampaign(campaign.id, { icon: value });
+    if (res.ok) onSaved();
+    else setError(res.error);
+  };
+
+  return (
+    <form
+      className="campaign-icon-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save(icon.trim() || null);
+      }}
+    >
+      <div className="campaign-icon-suggestions">
+        {ICON_SUGGESTIONS.map((s) => (
+          <button key={s} type="button" aria-label={`Use ${s}`} onClick={() => void save(s)}>
+            {s}
+          </button>
+        ))}
+      </div>
+      <div className="campaign-icon-custom">
+        <input
+          aria-label="Custom icon"
+          placeholder="Any emoji or two letters"
+          value={icon}
+          onChange={(e) => setIcon(e.target.value)}
+        />
+        <button type="submit">Save</button>
+        {campaign.icon && (
+          <button type="button" onClick={() => void save(null)}>
+            Remove
+          </button>
+        )}
+      </div>
+      {error && <p className="status status-down">{error}</p>}
+    </form>
   );
 }
 
@@ -958,6 +1076,7 @@ function CampaignsPanel({
   const [syncing, setSyncing] = useState(false);
   const [syncStartedAt, setSyncStartedAt] = useState<number | null>(null);
   const [showNewForm, setShowNewForm] = useState(false);
+  const [editingIcon, setEditingIcon] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -1079,6 +1198,11 @@ function CampaignsPanel({
           <RefreshCw size={15} className={syncing ? "pr-board-pr-row-spin" : ""} />
         </button>
         {selectedCampaign && (
+          <button title={editingIcon ? "Cancel" : "Set icon"} onClick={() => setEditingIcon((v) => !v)}>
+            <SmilePlus size={15} />
+          </button>
+        )}
+        {selectedCampaign && (
           <button
             title={selectedCampaign.archivedAt ? "Unarchive" : "Archive"}
             onClick={handleArchiveToggle}
@@ -1101,6 +1225,16 @@ function CampaignsPanel({
           {showNewForm ? <X size={15} /> : <Plus size={15} />}
         </button>
       </div>
+      {editingIcon && selectedCampaign && (
+        <CampaignIconForm
+          key={selectedCampaign.id}
+          campaign={selectedCampaign}
+          onSaved={() => {
+            setEditingIcon(false);
+            reloadCampaigns();
+          }}
+        />
+      )}
       {selectedCampaign?.archivedAt && (
         <p className="status status-pending">This campaign is archived (read-only from the switcher elsewhere).</p>
       )}

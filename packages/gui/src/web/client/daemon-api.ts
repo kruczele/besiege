@@ -73,7 +73,7 @@ export const createCampaign = (name: string, description?: string, defaultDir?: 
   callDaemon<Campaign>("POST", "/campaigns", { name, description, default_dir: defaultDir });
 export const updateCampaign = (
   id: number,
-  fields: Partial<{ name: string; description: string | null; default_dir: string | null }>,
+  fields: Partial<{ name: string; description: string | null; default_dir: string | null; icon: string | null }>,
 ) => callDaemon<Campaign>("PATCH", `/campaigns/${id}`, fields);
 export const archiveCampaign = (id: number) => callDaemon<Campaign>("POST", `/campaigns/${id}/archive`);
 export const unarchiveCampaign = (id: number) => callDaemon<Campaign>("POST", `/campaigns/${id}/unarchive`);

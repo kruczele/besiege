@@ -7,6 +7,7 @@ interface CampaignRow {
   name: string;
   description: string | null;
   default_dir: string | null;
+  icon: string | null;
   created_at: string;
   archived_at: string | null;
 }
@@ -32,6 +33,7 @@ const toCampaign = (r: CampaignRow) => ({
   name: r.name,
   description: r.description,
   defaultDir: r.default_dir,
+  icon: r.icon,
   createdAt: r.created_at,
   archivedAt: r.archived_at,
 });
@@ -51,6 +53,9 @@ const toRepo = (r: RepoRow) => ({
   pinned: r.pinned === 1,
   createdAt: r.created_at,
 });
+
+// An emoji can be many code points long, so count what a reader would.
+const isIcon = (v: unknown) => typeof v === "string" && [...new Intl.Segmenter().segment(v)].length <= 2;
 
 export function registerCampaignRoutes(app: FastifyInstance, db: Database.Database) {
   // Campaigns
@@ -84,7 +89,7 @@ export function registerCampaignRoutes(app: FastifyInstance, db: Database.Databa
 
   app.patch<{
     Params: { id: string };
-    Body: Partial<{ name: string; description: string | null; default_dir: string | null }>;
+    Body: Partial<{ name: string; description: string | null; default_dir: string | null; icon: string | null }>;
   }>("/campaigns/:id", async (req, reply) => {
     const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(req.params.id) as
       | CampaignRow
@@ -94,7 +99,13 @@ export function registerCampaignRoutes(app: FastifyInstance, db: Database.Databa
       return { error: "not found" };
     }
 
-    const allowed = ["name", "description", "default_dir"] as const;
+    const icon = req.body?.icon;
+    if (icon != null && (!isIcon(icon) || !icon.trim())) {
+      reply.code(400);
+      return { error: "icon must be an emoji or up to two characters" };
+    }
+
+    const allowed = ["name", "description", "default_dir", "icon"] as const;
     const updates: string[] = [];
     const values: unknown[] = [];
 

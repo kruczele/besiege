@@ -39,7 +39,8 @@ export interface StatusUpdate {
   id: number;
   sessionId: string;
   cwd: string | null;
-  prs: { repo: string; number: number; url: string }[];
+  // lifecycle is null until the daemon has looked the PR up on GitHub.
+  prs: { repo: string; number: number; url: string; lifecycle?: string | null }[];
   summary: string;
   createdAt: string;
 }
@@ -51,6 +52,7 @@ export interface Campaign {
   name: string;
   description: string | null;
   defaultDir: string | null;
+  icon: string | null;
   createdAt: string;
   archivedAt: string | null;
 }

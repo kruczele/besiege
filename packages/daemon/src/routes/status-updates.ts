@@ -29,13 +29,18 @@ function prLinksOf(row: StatusUpdateRow): PrLink[] {
   return row.repo && row.pr_number ? [{ repo: row.repo, number: row.pr_number }] : [];
 }
 
-function toStatusUpdate(row: StatusUpdateRow) {
+function toStatusUpdate(db: Database.Database, row: StatusUpdateRow) {
+  const lifecycle = db.prepare("SELECT lifecycle FROM pr_link_states WHERE repo = ? AND number = ?").pluck();
   return {
     id: row.id,
     sessionId: row.session_id,
     cwd: row.cwd,
     repo: row.repo,
-    prs: prLinksOf(row).map((pr) => ({ ...pr, url: `https://github.com/${pr.repo}/pull/${pr.number}` })),
+    prs: prLinksOf(row).map((pr) => ({
+      ...pr,
+      url: `https://github.com/${pr.repo}/pull/${pr.number}`,
+      lifecycle: (lifecycle.get(pr.repo, pr.number) as string | undefined) ?? null,
+    })),
     summary: row.summary,
     createdAt: row.created_at,
   };
@@ -47,7 +52,7 @@ export function registerStatusUpdateRoutes(app: FastifyInstance, db: Database.Da
     const rows = db
       .prepare("SELECT * FROM status_updates ORDER BY id DESC LIMIT ?")
       .all(limit) as StatusUpdateRow[];
-    return rows.map(toStatusUpdate);
+    return rows.map((row) => toStatusUpdate(db, row));
   });
 
   app.post<{
@@ -82,6 +87,6 @@ export function registerStatusUpdateRoutes(app: FastifyInstance, db: Database.Da
       .prepare("SELECT * FROM status_updates WHERE id = ?")
       .get(info.lastInsertRowid) as StatusUpdateRow;
     reply.code(201);
-    return toStatusUpdate(row);
+    return toStatusUpdate(db, row);
   });
 }
