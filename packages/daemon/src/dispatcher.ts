@@ -22,6 +22,10 @@ interface DispatcherOptions {
   // e.g. "http://100.x.y.z:4570" — a remote peer daemon's TCP listener.
   primaryUrl?: string;
   primaryToken?: string;
+  // Same routing as publicSocketPath, for clients that can't open a Unix
+  // socket (the Electron app on Windows, talking to a daemon in WSL2).
+  // Loopback has no file permissions to protect it, so a token is required.
+  clientTcp?: { port: number; token: string };
 }
 
 export function startDispatcher(opts: DispatcherOptions): { close(): void } {
@@ -80,7 +84,7 @@ export function startDispatcher(opts: DispatcherOptions): { close(): void } {
     return { socketPath: opts.internalSocketPath, path, method, headers, timeout: 10_000 };
   }
 
-  const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
+  function handleRequest(req: IncomingMessage, res: ServerResponse): void {
     const provisionallyRemote = !!(primary && reachable && !isLocalOnly(req.url ?? "/"));
     const upstream = httpRequest(httpTarget(req.url ?? "/", req.method, req.headers), (upstreamRes) => {
       res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
@@ -96,7 +100,7 @@ export function startDispatcher(opts: DispatcherOptions): { close(): void } {
       res.end(JSON.stringify({ error: err.message }));
     });
     req.pipe(upstream);
-  });
+  }
 
   // The primary knows which host runs a session; if it's this one, attach
   // straight to the local PTY rather than routing every keystroke out to
@@ -148,7 +152,7 @@ export function startDispatcher(opts: DispatcherOptions): { close(): void } {
   }
 
   const wss = new WebSocketServer({ noServer: true });
-  server.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+  function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
     const path = req.url ?? "/";
     wss.handleUpgrade(req, socket, head, (clientWs) => {
       // Buffer until the target is known, so nothing the client sends while
@@ -177,14 +181,41 @@ export function startDispatcher(opts: DispatcherOptions): { close(): void } {
         for (const msg of early) clientWs.emit("message", Buffer.from(msg));
       });
     });
-  });
+  }
 
+  const server: Server = createServer(handleRequest);
+  server.on("upgrade", handleUpgrade);
   server.listen(opts.publicSocketPath);
+
+  let tcpServer: Server | null = null;
+  if (opts.clientTcp) {
+    const { port, token } = opts.clientTcp;
+    const authorized = (req: IncomingMessage) => req.headers.authorization === `Bearer ${token}`;
+    tcpServer = createServer((req, res) => {
+      if (!authorized(req)) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
+      handleRequest(req, res);
+    });
+    tcpServer.on("upgrade", (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+      if (!authorized(req)) {
+        socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+        return;
+      }
+      handleUpgrade(req, socket, head);
+    });
+    // A taken port must not crash the daemon and every session it runs.
+    tcpServer.on("error", (err) => console.error(`client TCP listener on port ${port} failed: ${err.message}`));
+    tcpServer.listen(port, "127.0.0.1");
+  }
 
   return {
     close() {
       if (healthTimer) clearInterval(healthTimer);
       server.close();
+      tcpServer?.close();
     },
   };
 }

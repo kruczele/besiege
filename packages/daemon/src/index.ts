@@ -99,11 +99,13 @@ async function main() {
   // connects to), forwarding to a configured remote peer when reachable or
   // to this machine's own app above otherwise. A no-op passthrough to the
   // local app when BESIEGE_PRIMARY_URL isn't set.
+  const clientPort = process.env.BESIEGE_CLIENT_PORT;
   const dispatcher = startDispatcher({
     publicSocketPath: socketPath,
     internalSocketPath,
     primaryUrl: process.env.BESIEGE_PRIMARY_URL,
     primaryToken: process.env.BESIEGE_PRIMARY_TOKEN,
+    clientTcp: clientPort ? { port: Number(clientPort), token: readOrCreateTcpToken() } : undefined,
   });
   console.log(`daemon dispatcher listening on ${socketPath} (host id: ${hostId})`);
 

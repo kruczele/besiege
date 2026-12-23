@@ -1,6 +1,6 @@
 import { WebSocket } from "ws";
 import type { WebContents } from "electron";
-import { socketPath } from "./daemon-paths.js";
+import { daemonWsTarget } from "./daemon-paths.js";
 
 interface Connection {
   ws: WebSocket;
@@ -20,7 +20,8 @@ export function attach(webContents: WebContents, id: number): void {
     return;
   }
 
-  const ws = new WebSocket(`ws+unix://${socketPath}:/terminals/${id}/stream`);
+  const { url, headers } = daemonWsTarget(`/terminals/${id}/stream`);
+  const ws = new WebSocket(url, { headers });
   const conn: Connection = { ws, subscribers: new Set([webContents]) };
   connections.set(id, conn);
 

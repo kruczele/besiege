@@ -1,5 +1,5 @@
 import { request } from "node:http";
-import { socketPath } from "./daemon-paths.js";
+import { daemonHttpTarget } from "./daemon-paths.js";
 import type {
   ActiveClaim,
   AgentAdapter,
@@ -52,15 +52,16 @@ export type {
 function callDaemon<T>(method: "GET" | "POST" | "PUT" | "DELETE" | "PATCH", path: string, body?: unknown): Promise<T> {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
+    const { headers, ...target } = daemonHttpTarget();
     const req = request(
       {
-        socketPath,
+        ...target,
         path,
         method,
         timeout: 2000,
         headers: payload
-          ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
-          : undefined,
+          ? { ...headers, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
+          : headers,
       },
       (res) => {
         let data = "";

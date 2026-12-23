@@ -176,6 +176,24 @@ pnpm dev:webserver   # serves it + proxies to the daemon, on http://127.0.0.1:45
 
 The web server binds to `127.0.0.1` only and has **no authentication** — it grants shell/agent command execution to whoever can reach it, so it must never be exposed beyond localhost (e.g. don't port-forward it, don't bind it to `0.0.0.0`).
 
+### Native Windows app, daemon in WSL2
+
+The Electron app can run on Windows as a view into a daemon running in WSL2. Sessions, files and agents all stay in WSL.
+
+1. In WSL, add `BESIEGE_CLIENT_PORT=4572` to the daemon's environment and restart it (this ends its live sessions; agent sessions are resumed on boot). It listens on `127.0.0.1` only and requires the token in `$BESIEGE_STATE_DIR/tcp-token`.
+2. On Windows, install Node and pnpm, and make a separate checkout on a Windows drive. `node_modules` can't be shared with WSL.
+3. In PowerShell, from that checkout (replace `<distro>` and `<user>`):
+
+```powershell
+pnpm install --filter gui
+$env:BESIEGE_DAEMON_URL = "http://127.0.0.1:4572"
+$env:BESIEGE_DAEMON_TOKEN_FILE = "\\wsl.localhost\<distro>\home\<user>\.local\state\besiege\tcp-token"
+pnpm --filter gui build
+pnpm --filter gui start
+```
+
+`BESIEGE_DAEMON_TOKEN` can hold the token itself instead of a file path. Use the client port, not `BESIEGE_TCP_PORT`: on a fleet host the latter only serves that machine's own database.
+
 ### Adding more machines
 
 Follow the "Setup" steps of the daemon's [Fleet section](packages/daemon/README.md#setup): install and join Tailscale on each machine, give the control plane its tailnet IP in `BESIEGE_TCP_HOST`, and point every host at it with `BESIEGE_PRIMARY_URL` and the token from `$BESIEGE_STATE_DIR/tcp-token`. A starting `fleet.yaml` is in [`packages/daemon/fleet.example.yaml`](packages/daemon/fleet.example.yaml).
