@@ -794,11 +794,41 @@ export const migrations: Migration[] = [
     name: "0044_campaign_icon",
     sql: "ALTER TABLE campaigns ADD COLUMN icon TEXT;",
   },
+  {
+    name: "0045_galleries",
+    sql: `
+      -- Images an agent published for the user. slug is the subfolder they sit
+      -- in under each host's gallery folder; images is a JSON array of
+      -- {name, caption, sha256}. host_id is where they were published from.
+      CREATE TABLE galleries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        campaign_id INTEGER NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL,
+        host_id TEXT NOT NULL,
+        slug TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        images TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_galleries_campaign ON galleries (campaign_id);
+    `,
+    after: (db) => {
+      db.prepare(
+        "INSERT INTO config_rules (pattern, context, besiege_only, created_at) VALUES ('*', ?, 1, ?)",
+      ).run(GALLERY_RULE, new Date().toISOString());
+    },
+  },
 ];
 
 // Seeded as a besiege_only '*' rule, like the orientation rule below — plain
 // data in the Edicts tab, editable or deletable by the user.
 const STATUS_REPORT_RULE = `Each time you finish a piece of work (or stop to wait on a human), call the besiege MCP tool report_status with a one-to-two sentence summary of where things stand — what you were working on and its current state, e.g. "Added retry to the webhook sender; CI is green and it's waiting on review." Pass prUrls (an array of full GitHub PR URLs) whenever the work is tied to pull requests, so the GUI can render a button for each; keep the summary itself free of URLs. Keep it short and concrete; this is what the operator reads at a glance in the bar at the bottom of the Besiege window, so write it for someone who hasn't been following your session.
+
+This rule was seeded by Besiege and applies in every Besiege session. Edit or delete it from the Edicts tab if it stops being accurate.`;
+
+// Seeded the same way as STATUS_REPORT_RULE.
+const GALLERY_RULE = `When the user asks to see something visual (e.g. "prepare me screenshots of the UI work you've done"), take the screenshots, then publish them with the besiege MCP tool add_to_gallery: a short title plus the absolute path of each image, with a caption saying what it shows. It copies them into their own subfolder of Besiege's gallery and shows them in this session's status bar, on every device. Don't just leave the files on disk and reply with paths, which the user may not be able to open from where they are.
 
 This rule was seeded by Besiege and applies in every Besiege session. Edit or delete it from the Edicts tab if it stops being accurate.`;
 

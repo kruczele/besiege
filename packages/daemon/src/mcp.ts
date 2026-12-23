@@ -6,6 +6,8 @@
 // which (unlike `besiege dispatch`) never claim anything on their own.
 // Configured per-session via each agent_adapter's mcp_config_flag
 // (terminals.ts) or, for `besiege dispatch`, the CLI's own --mcp-config flag.
+import { join } from "node:path";
+import { addToGallery, galleryDir, gallerySlug } from "./gallery.js";
 import { randomUUID } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -483,6 +485,34 @@ const TOOLS = [
       required: ["content"],
     },
   },
+  {
+    name: "add_to_gallery",
+    description:
+      "Show the user images, such as screenshots of UI work you've done. Copies them into their own subfolder " +
+      "of Besiege's gallery and registers them with this campaign and session, so they open from the status bar " +
+      "of this session's pane on any of the user's devices. Take the screenshots first, then pass their paths. " +
+      "Using the same title again adds to that gallery, replacing images with the same file name.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        title: { type: "string", description: 'Short gallery title, e.g. "Checkout redesign"' },
+        images: {
+          type: "array",
+          description: "The images, in the order to show them",
+          items: {
+            type: "object",
+            properties: {
+              path: { type: "string", description: "Absolute path to a png, jpg, gif, webp or avif file" },
+              caption: { type: "string", description: "What the image shows, in a few words" },
+            },
+            required: ["path"],
+          },
+        },
+        campaign: CAMPAIGN_PROPERTY,
+      },
+      required: ["title", "images"],
+    },
+  },
 ];
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
@@ -672,6 +702,19 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         if (!content) throw new Error("content is required");
         await postJson("/pin-note", { sessionId: SESSION_ID, title, content });
         return { content: [{ type: "text", text: "Pinned to a new panel below this pane." }] };
+      }
+
+      case "add_to_gallery": {
+        const campaignId = resolveCampaign(a);
+        const { title, images } = (args ?? {}) as { title?: string; images?: { path: string; caption?: string }[] };
+        if (!title?.trim()) throw new Error("title is required");
+        if (!Array.isArray(images) || images.length === 0) throw new Error("images (a non-empty array) is required");
+        const slug = gallerySlug(title, SESSION_ID);
+        const added = await addToGallery(slug, images);
+        await postJson("/galleries", { campaignId, sessionId: SESSION_ID, slug, title, images: added });
+        return {
+          content: [{ type: "text", text: `Added ${added.length} image(s) to "${title}" in ${join(galleryDir, slug)}.` }],
+        };
       }
 
       default:

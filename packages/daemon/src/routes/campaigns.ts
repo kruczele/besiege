@@ -54,8 +54,15 @@ const toRepo = (r: RepoRow) => ({
   createdAt: r.created_at,
 });
 
-// An emoji can be many code points long, so count what a reader would.
-const isIcon = (v: unknown) => typeof v === "string" && [...new Intl.Segmenter().segment(v)].length <= 2;
+// Sent along with every campaign list, so only icon-sized images are accepted.
+const MAX_ICON_LENGTH = 64 * 1024;
+
+function isIcon(v: unknown): boolean {
+  if (typeof v !== "string" || !v.trim()) return false;
+  if (v.startsWith("data:")) return v.length <= MAX_ICON_LENGTH && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(v);
+  // An emoji can be many code points long, so count what a reader would.
+  return [...new Intl.Segmenter().segment(v)].length <= 2;
+}
 
 export function registerCampaignRoutes(app: FastifyInstance, db: Database.Database) {
   // Campaigns
@@ -100,9 +107,9 @@ export function registerCampaignRoutes(app: FastifyInstance, db: Database.Databa
     }
 
     const icon = req.body?.icon;
-    if (icon != null && (!isIcon(icon) || !icon.trim())) {
+    if (icon != null && !isIcon(icon)) {
       reply.code(400);
-      return { error: "icon must be an emoji or up to two characters" };
+      return { error: "icon must be an emoji, up to two characters, or a PNG data URL of at most 64 KB" };
     }
 
     const allowed = ["name", "description", "default_dir", "icon"] as const;

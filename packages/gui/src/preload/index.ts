@@ -10,6 +10,7 @@ import type {
   DaemonResult,
   FleetOverview,
   FleetServiceInput,
+  Gallery,
   Notification,
   SessionOverview,
   StatusUpdate,
@@ -174,6 +175,12 @@ const api = {
   writeTerminal: (id: number, data: string): Promise<void> => ipcRenderer.invoke("terminal:write", id, data),
   resizeTerminal: (id: number, cols: number, rows: number): Promise<void> =>
     ipcRenderer.invoke("terminal:resize", id, cols, rows),
+  listGalleries: (campaignId: number): Promise<DaemonResult<Gallery[]>> =>
+    ipcRenderer.invoke("galleries:list", campaignId),
+  // Served by main's protocol handler, since the page itself can't reach the daemon.
+  galleryImageUrl: (slug: string, name: string, sha256: string): string =>
+    `besiege-gallery://image/${slug}/${name}?sha256=${sha256}`,
+
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke("shell:open-external", url),
 
   minimizeWindow: (): Promise<void> => ipcRenderer.invoke("window:minimize"),

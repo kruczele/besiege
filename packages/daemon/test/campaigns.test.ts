@@ -17,8 +17,8 @@ it("sets, rejects and clears a campaign icon", async () => {
   const { id } = (await app.inject({ method: "POST", url: "/campaigns", payload: { name: "Atlas" } })).json();
   const setIcon = (icon: unknown) => app.inject({ method: "PATCH", url: `/campaigns/${id}`, payload: { icon } });
 
-  for (const icon of ["🛡️", "👩🏽‍💻", "B2", null]) assert.equal((await setIcon(icon)).json().icon, icon);
-  for (const icon of ["abc", "", " ", 5]) assert.equal((await setIcon(icon)).statusCode, 400);
+  for (const icon of ["🛡️", "👩🏽‍💻", "B2", "data:image/png;base64,iVBORw0KGgo=", null]) assert.equal((await setIcon(icon)).json().icon, icon);
+  for (const icon of ["abc", "", " ", 5, "data:image/svg+xml;base64,PHN2Zz4=", `data:image/png;base64,${"A".repeat(70_000)}`]) assert.equal((await setIcon(icon)).statusCode, 400);
 
   await app.close();
   db.close();

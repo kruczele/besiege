@@ -213,6 +213,20 @@ seconds, and a program that works without printing looks `idle`.
 `?status=exited` or `?status=all` includes ended sessions; `limit` defaults to
 200.
 
+## Showing the user images
+
+Agents publish images, such as screenshots of UI work, with the
+`add_to_gallery` MCP tool. It copies them into `gallery/<title>-<session>/` in
+this checkout (gitignored; override the folder with `BESIEGE_GALLERY_DIR`) and
+registers them with the campaign and session. The GUI shows each gallery in the
+session's status bar and in the campaign's panel.
+
+The control plane only stores which images exist and which host published
+them. When another device shows one, its daemon fetches the file through the
+control plane and keeps it at the same path in its own `gallery/`. The control
+plane keeps a copy as well, so an image that was viewed once stays available
+when the publishing host is asleep.
+
 ## Waiting for something to happen
 
 `GET /events` is a server-sent event stream, so a client can sleep instead of

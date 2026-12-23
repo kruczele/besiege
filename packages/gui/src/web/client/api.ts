@@ -132,6 +132,9 @@ export const webApi: Api = {
   readFile: (host, path) => wrap(() => daemon.fetchFile(host, path)),
   writeFile: (host, path, content, expectedMtimeMs) => wrap(() => daemon.saveFile(host, path, content, expectedMtimeMs)),
 
+  listGalleries: (campaignId) => wrap(() => daemon.fetchGalleries(campaignId)),
+  galleryImageUrl: (slug, name, sha256) => `/api/local/gallery/${slug}/${name}?sha256=${sha256}`,
+
   openTerminalStream: async (id) => {
     openStream(id);
   },
