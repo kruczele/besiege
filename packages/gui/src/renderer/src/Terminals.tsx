@@ -351,36 +351,59 @@ function relativeTime(iso: string): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-// Agent-written "where things stand" summaries (report_status MCP tool, fed
-// by the global edict). Scoped to the pane's own agent: the newest sits in a
-// bar at the bottom of the pane, a few more behind the toggle.
-function StatusLine({ update }: { update: StatusUpdate }) {
+const STATUS_HISTORY_PER_PANE = 10;
+
+function PrChip({ repo, number, url }: { repo: string; number: number; url: string }) {
   return (
-    <span className="status-line">
-      <span className="status-line-text">{update.summary}</span>
-      {(update.prs ?? []).map((pr) => (
-        <a
-          key={pr.url}
-          className="status-pr-button"
-          href={pr.url}
-          title={pr.url}
-          onClick={(e) => {
-            e.preventDefault();
-            void window.api.openExternal(pr.url);
-          }}
-        >
-          {pr.repo.split("/").pop()}
-          <span className="pane-pinned-pr-number">#{pr.number}</span>
-        </a>
-      ))}
-    </span>
+    <a
+      className="pr-chip"
+      href={url}
+      title={url}
+      onClick={(e) => {
+        e.preventDefault();
+        void window.api.openExternal(url);
+      }}
+    >
+      {repo.split("/").pop()}
+      <span className="pr-chip-number">#{number}</span>
+    </a>
   );
 }
 
-function PaneStatusBar({ updates }: { updates: StatusUpdate[] }) {
+// The PRs from the agent's latest report plus any it has claimed (claim_pr),
+// until they merge or close.
+function openPrs(latest: StatusUpdate | undefined, claims: ActiveClaim[]) {
+  const candidates = [
+    ...(latest?.prs ?? []),
+    ...claims.flatMap((c) =>
+      c.githubPrNumber === null
+        ? []
+        : [
+            {
+              repo: c.repoName,
+              number: c.githubPrNumber,
+              url: `https://github.com/${c.repoName}/pull/${c.githubPrNumber}`,
+              lifecycle: c.lifecycle,
+            },
+          ],
+    ),
+  ];
+  const done = new Set(
+    candidates.filter((p) => p.lifecycle === "merged" || p.lifecycle === "closed").map((p) => p.url),
+  );
+  return [...new Map(candidates.filter((p) => !done.has(p.url)).map((p) => [p.url, p])).values()];
+}
+
+// Agent-written "where things stand" summaries (report_status MCP tool, fed
+// by the global edict). Scoped to the pane's own agent: the newest sits in a
+// bar at the bottom of the pane, a few more behind the toggle, and its open
+// PRs in a row below.
+function PaneStatusBar({ updates, claims }: { updates: StatusUpdate[]; claims: ActiveClaim[] }) {
   const [open, setOpen] = useState(false);
-  if (updates.length === 0) return null;
-  const [latest, ...older] = updates;
+  const latest: StatusUpdate | undefined = updates[0];
+  const older = updates.slice(1);
+  const prs = openPrs(latest, claims);
+  if (!latest && prs.length === 0) return null;
 
   return (
     <div className="status-bar">
@@ -388,61 +411,40 @@ function PaneStatusBar({ updates }: { updates: StatusUpdate[] }) {
         <ul className="status-bar-history">
           {older.map((u) => (
             <li key={u.id}>
-              <StatusLine update={u} /> <span className="status-bar-age">{relativeTime(u.createdAt)} ago</span>
+              {u.summary}{" "}
+              {(u.prs ?? []).map((pr) => (
+                <PrChip key={pr.url} {...pr} />
+              ))}{" "}
+              <span className="status-bar-age">{relativeTime(u.createdAt)} ago</span>
             </li>
           ))}
         </ul>
       )}
-      <div className="status-bar-row">
-        <StatusLine update={latest} />
-        <span className="status-bar-age">{relativeTime(latest.createdAt)} ago</span>
-        {older.length > 0 && (
-          <button className="status-bar-toggle" onClick={() => setOpen((o) => !o)}>
-            {open ? "Hide earlier" : "Earlier"}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-// Above this many claimed PRs, an agent is doing bulk campaign work — a
-// footer full of individual chips stops being a quick-glance aid and starts
-// being clutter, so it collapses to a count instead.
-const PINNED_PR_CHIP_LIMIT = 3;
-const STATUS_HISTORY_PER_PANE = 10;
-
-// The PR(s) a pane's agent currently has claimed (claim_pr), pinned to the
-// bottom of its own pane for one-click access — register_pr alone carries no
-// agent attribution, so claims (which do carry the claiming session's id)
-// are what let this be scoped per-agent rather than per-campaign.
-function PinnedPrBar({ claims }: { claims: ActiveClaim[] }) {
-  const openable = claims.filter((c) => c.githubPrNumber !== null);
-  if (openable.length === 0) return null;
-
-  if (openable.length > PINNED_PR_CHIP_LIMIT) {
-    return (
-      <div className="pane-pinned-prs">
-        <span className="pane-pinned-pr-chip pane-pinned-pr-count">{openable.length} PRs</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="pane-pinned-prs">
-      {openable.map((c) => (
-        <a
-          key={c.id}
-          className="pane-pinned-pr-chip"
-          href={`https://github.com/${c.repoName}/pull/${c.githubPrNumber}`}
-          target="_blank"
-          rel="noreferrer"
-          title={c.repoName}
+      {latest && (
+        <div className="status-bar-row">
+          <span className="status-bar-summary" title={latest.summary}>
+            {latest.summary}
+          </span>
+          <span className="status-bar-age">{relativeTime(latest.createdAt)} ago</span>
+          {older.length > 0 && (
+            <button className="status-bar-toggle" onClick={() => setOpen((o) => !o)}>
+              {open ? "Hide earlier" : "Earlier"}
+            </button>
+          )}
+        </div>
+      )}
+      {prs.length > 0 && (
+        <div
+          className="status-bar-prs"
+          onWheel={(e) => {
+            if (e.deltaX === 0) e.currentTarget.scrollLeft += e.deltaY;
+          }}
         >
-          {c.repoName.split("/").pop()}
-          <span className="pane-pinned-pr-number">#{c.githubPrNumber}</span>
-        </a>
-      ))}
+          {prs.map((pr) => (
+            <PrChip key={pr.url} {...pr} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -595,7 +597,7 @@ function PaneView({
   const adapter = session?.agentAdapterName != null ? adapters.find((a) => a.name === session.agentAdapterName) : undefined;
   const canResume = isExited && adapter?.resumeFlag != null && session?.agentSessionId != null;
   const paneStatus = session?.agentSessionId != null ? statusBySessionId[session.agentSessionId] ?? [] : [];
-  const pinnedClaims = session?.agentSessionId != null ? claimsBySessionId[session.agentSessionId] ?? [] : [];
+  const paneClaims = session?.agentSessionId != null ? claimsBySessionId[session.agentSessionId] ?? [] : [];
 
   const activity = session && !isExited ? activityById[session.id] : undefined;
 
@@ -678,8 +680,7 @@ function PaneView({
       ) : (
         <>
           <TerminalView id={session.id} onTitle={(title) => onTitle(session.id, title)} />
-          <PinnedPrBar claims={pinnedClaims} />
-          <PaneStatusBar updates={paneStatus} />
+          <PaneStatusBar updates={paneStatus} claims={paneClaims} />
         </>
       )}
     </div>

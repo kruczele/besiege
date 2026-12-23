@@ -92,6 +92,28 @@ function buildBatchQuery(nodeIds: string[]): string {
   return `{ ${aliases} }`;
 }
 
+async function postGraphql(query: string, token: string): Promise<Record<string, unknown> | null> {
+  const res = await fetch("https://api.github.com/graphql", {
+    method: "POST",
+    headers: {
+      Authorization: `bearer ${token}`,
+      "Content-Type": "application/json",
+      "User-Agent": "besiege-daemon",
+    },
+    body: JSON.stringify({ query }),
+  });
+  if (!res.ok) {
+    throw new Error(`GitHub GraphQL responded ${res.status}: ${await res.text()}`);
+  }
+
+  const json = (await res.json()) as { data?: Record<string, unknown> | null; errors?: { type?: string }[] };
+  const unexpected = json.errors?.filter((e) => e.type !== "NOT_FOUND") ?? [];
+  if (unexpected.length > 0) {
+    console.warn("GitHub GraphQL partial errors:", unexpected);
+  }
+  return json.data ?? null;
+}
+
 async function graphqlBatch(
   nodeIds: string[],
   token: string,
@@ -112,27 +134,9 @@ async function graphqlBatch(
     const batch = nodeIds.slice(i, i + BATCH_SIZE);
     const query = buildBatchQuery(batch);
 
-    let json: { data?: Record<string, unknown> | null; errors?: { type?: string }[] };
+    let data: Record<string, unknown> | null;
     try {
-      const res = await fetch("https://api.github.com/graphql", {
-        method: "POST",
-        headers: {
-          Authorization: `bearer ${token}`,
-          "Content-Type": "application/json",
-          "User-Agent": "besiege-daemon",
-        },
-        body: JSON.stringify({ query }),
-      });
-
-      if (!res.ok) {
-        throw new Error(`GitHub GraphQL responded ${res.status}: ${await res.text()}`);
-      }
-
-      json = (await res.json()) as typeof json;
-      const unexpected = json.errors?.filter((e) => e.type !== "NOT_FOUND") ?? [];
-      if (unexpected.length > 0) {
-        console.warn("GitHub GraphQL partial errors:", unexpected);
-      }
+      data = await postGraphql(query, token);
     } catch (err) {
       // A single failing batch (rate limit, cost limit, transient network
       // error) must not discard the results already fetched from other
@@ -143,7 +147,7 @@ async function graphqlBatch(
     }
 
     batch.forEach((nodeId, j) => {
-      const pr = json.data?.[`pr${j}`] as {
+      const pr = data?.[`pr${j}`] as {
         state: string;
         isDraft: boolean;
         merged: boolean;
@@ -163,7 +167,7 @@ async function graphqlBatch(
 
       if (!pr) {
         // No data at all means the query failed, which says nothing about access.
-        if (json.data) notVisible.push(nodeId);
+        if (data) notVisible.push(nodeId);
         return;
       }
 
@@ -391,6 +395,56 @@ export async function syncAllActivePrs(db: Database.Database): Promise<void> {
     .all(safeCutoff, watchCutoff) as PrRow[];
 
   await syncPrRows(db, prs);
+}
+
+// The PRs in each live session's latest report_status, shown in its pane until
+// they merge or close. Agents link PRs they never registered, so these can't
+// rely on the prs table. A closed PR stays in the query because it can reopen.
+export async function syncStatusLinks(db: Database.Database): Promise<void> {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT json_extract(l.value, '$.repo') AS repo, json_extract(l.value, '$.number') AS number
+       FROM status_updates su, json_each(su.pr_links) l
+       WHERE su.id IN (
+         SELECT MAX(id) FROM status_updates
+         WHERE session_id IN (SELECT agent_session_id FROM terminal_sessions WHERE status = 'active')
+         GROUP BY session_id
+       )
+       AND NOT EXISTS (
+         SELECT 1 FROM pr_link_states s
+         WHERE s.repo = json_extract(l.value, '$.repo')
+           AND s.number = json_extract(l.value, '$.number')
+           AND s.lifecycle = 'merged'
+       )`,
+    )
+    .all() as { repo: string; number: number }[];
+  if (rows.length === 0) return;
+
+  const save = db.prepare(
+    `INSERT INTO pr_link_states (repo, number, lifecycle) VALUES (?, ?, ?)
+     ON CONFLICT (repo, number) DO UPDATE SET lifecycle = excluded.lifecycle`,
+  );
+  let remaining = rows;
+  for (const token of gitHubTokens()) {
+    const query = remaining.map(({ repo, number }, i) => {
+      const [owner, name] = repo.split("/");
+      return `l${i}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
+        pullRequest(number: ${number}) { state isDraft merged }
+      }`;
+    });
+    const data = await postGraphql(`{ ${query.join("\n")} }`, token);
+    if (!data) return;
+    remaining = remaining.filter(({ repo, number }, i) => {
+      const link = data[`l${i}`] as {
+        pullRequest: { state: string; isDraft: boolean; merged: boolean } | null;
+      } | null;
+      if (!link?.pullRequest) return true;
+      const { state, isDraft, merged } = link.pullRequest;
+      save.run(repo, number, mapState(state, isDraft, merged));
+      return false;
+    });
+    if (remaining.length === 0) return;
+  }
 }
 
 export function expireStaleClaims(db: Database.Database): void {

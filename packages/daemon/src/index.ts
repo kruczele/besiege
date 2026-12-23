@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { openDb } from "./db.js";
 import { buildServer } from "./server.js";
 import { dbPath, internalSocketPath, pidPath, socketPath, stateDir, tcpTokenPath } from "./paths.js";
-import { getGitHubToken, syncAllActivePrs, syncPr, syncCampaign, expireStaleClaims } from "./github.js";
+import { getGitHubToken, syncAllActivePrs, syncPr, syncCampaign, syncStatusLinks, expireStaleClaims } from "./github.js";
 import { checkHookHealth } from "./hook-health.js";
 import { killAllLiveSessions, reconcileHost, remapLayouts, resumeSessionsOnBoot, watchLocalExecs } from "./terminals.js";
 import { readOrCreateTcpToken } from "./tcp-token.js";
@@ -118,8 +118,10 @@ async function main() {
   if (token) {
     console.log("GitHub token found — starting sync loop");
     syncAllActivePrs(db).catch(console.error);
+    syncStatusLinks(db).catch(console.error);
     setInterval(() => {
       syncAllActivePrs(db).catch(console.error);
+      syncStatusLinks(db).catch(console.error);
       expireStaleClaims(db);
       checkHookHealth(db);
     }, 60_000);

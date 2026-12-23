@@ -446,7 +446,7 @@ const TOOLS = [
     description:
       "Leave a one-to-two sentence summary of where things stand — call it each time you finish a piece " +
       "of work or stop to wait on a human. It appears in the bar at the bottom of this session's pane in the Besiege GUI; " +
-      "PRs you pass in prUrls render as buttons next to the summary. Write it for someone who hasn't been following " +
+      "PRs you pass in prUrls render as buttons below the summary until they merge or close. Write it for someone who hasn't been following " +
       "your session, and keep URLs out of the summary text.",
     inputSchema: {
       type: "object" as const,

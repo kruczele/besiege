@@ -14,7 +14,8 @@ writeFileSync(join(home, "gh"), '#!/bin/sh\ncase "$*" in *"--user work"*) echo w
 chmodSync(join(home, "gh"), 0o755);
 
 const { openDb } = await import("../src/db.js");
-const { syncAllActivePrs } = await import("../src/github.js");
+const { buildServer } = await import("../src/server.js");
+const { syncAllActivePrs, syncStatusLinks } = await import("../src/github.js");
 
 it("releases claims on merged PRs that only a non-active gh account can see", async () => {
   const seen: { token: string; ids: string[] }[] = [];
@@ -66,5 +67,59 @@ it("releases claims on merged PRs that only a non-active gh account can see", as
   ]);
   assert.deepEqual(db.prepare("SELECT lifecycle FROM prs ORDER BY id").pluck().all(), ["merged", "merged", "merged", "open"]);
   assert.equal(db.prepare("SELECT COUNT(*) FROM pr_claims WHERE released_at IS NULL").pluck().get(), 0);
+  db.close();
+});
+
+it("tracks unregistered PRs linked from a live session's latest status", async () => {
+  const asked: { token: string; numbers: number[] }[] = [];
+  const github: Record<number, { state: string; merged: boolean }> = {
+    11: { state: "MERGED", merged: true },
+    12: { state: "CLOSED", merged: false },
+    13: { state: "OPEN", merged: false },
+  };
+  globalThis.fetch = (async (_url: string, init: RequestInit) => {
+    const token = (init.headers as Record<string, string>).Authorization.replace("bearer ", "");
+    const numbers = [...(JSON.parse(init.body as string).query as string).matchAll(/number: (\d+)/g)].map((m) => Number(m[1]));
+    asked.push({ token, numbers });
+    return Response.json({
+      data: Object.fromEntries(
+        numbers.map((n, i) => [`l${i}`, token === "work" ? { pullRequest: { ...github[n], isDraft: false } } : null]),
+      ),
+    });
+  }) as typeof fetch;
+
+  const db = openDb();
+  const app = await buildServer(db);
+  const now = new Date().toISOString();
+  const addSession = db.prepare(
+    "INSERT INTO terminal_sessions (campaign_id, cwd, status, agent_session_id, created_at) VALUES (1, '/', ?, ?, ?)",
+  );
+  addSession.run("active", "live", now);
+  addSession.run("exited", "gone", now);
+  const report = (sessionId: string, numbers: number[]) =>
+    app.inject({
+      method: "POST",
+      url: "/status-updates",
+      payload: { sessionId, summary: "x", prUrls: numbers.map((n) => `https://github.com/o/r/pull/${n}`) },
+    });
+  await report("live", [10]);
+  await report("live", [11, 12, 13]);
+  await report("gone", [14]);
+
+  await syncStatusLinks(db);
+  const updates = (await app.inject("/status-updates")).json() as { prs: { number: number; lifecycle: string | null }[] }[];
+  assert.deepEqual(
+    updates.flatMap((u) => u.prs.map((p) => [p.number, p.lifecycle])),
+    [[14, null], [11, "merged"], [12, "closed"], [13, "open"], [10, null]],
+  );
+
+  await syncStatusLinks(db);
+  assert.deepEqual(asked, [
+    { token: "personal", numbers: [11, 12, 13] },
+    { token: "work", numbers: [11, 12, 13] },
+    { token: "personal", numbers: [12, 13] },
+    { token: "work", numbers: [12, 13] },
+  ]);
+  await app.close();
   db.close();
 });

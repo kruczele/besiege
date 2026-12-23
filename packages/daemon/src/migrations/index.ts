@@ -777,6 +777,19 @@ export const migrations: Migration[] = [
       );
     },
   },
+  {
+    name: "0043_pr_link_states",
+    sql: `
+      -- Last known GitHub state of PRs linked from status updates, which may
+      -- never have been registered in prs.
+      CREATE TABLE pr_link_states (
+        repo TEXT NOT NULL,
+        number INTEGER NOT NULL,
+        lifecycle TEXT NOT NULL,
+        PRIMARY KEY (repo, number)
+      );
+    `,
+  },
 ];
 
 // Seeded as a besiege_only '*' rule, like the orientation rule below — plain
