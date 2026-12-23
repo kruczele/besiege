@@ -4,13 +4,14 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import "@xterm/xterm/css/xterm.css";
-import { Copy, GripVertical, LayoutGrid, PanelBottomOpen, PanelRightOpen, Plus, X } from "lucide-react";
+import { Check, Copy, FileText, GripVertical, LayoutGrid, PanelBottomOpen, PanelRightOpen, Plus, X } from "lucide-react";
 import type {
   ActiveClaim,
   Activity,
   AgentAdapter,
   Campaign,
   Gallery,
+  Task,
   PaneEditor,
   PaneNode,
   PaneNote,
@@ -250,6 +251,75 @@ function TerminalView({ id, onTitle }: { id: number; onTitle: (title: string) =>
   return <div className="terminal-viewport" ref={containerRef} />;
 }
 
+const POLL_TASKS = 5000;
+
+function TaskPicker({
+  selected,
+  onSelect,
+  onOpenEditor,
+}: {
+  selected: string | null;
+  onSelect: (slug: string | null) => void;
+  onOpenEditor: (editor: PaneEditor) => void;
+}) {
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const res = await window.api.listTasks();
+      if (!cancelled && res.ok) setTasks(res.result);
+    };
+    void load();
+    const timer = setInterval(() => void load(), POLL_TASKS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const complete = async (task: Task) => {
+    if (!window.confirm(`Mark "${task.title}" as done?`)) return;
+    const res = await window.api.completeTask(task.slug);
+    setError(res.ok ? null : res.error);
+    if (!res.ok) return;
+    setTasks((prev) => prev.filter((t) => t.slug !== task.slug));
+    if (selected === task.slug) onSelect(null);
+  };
+
+  if (tasks.length === 0) return null;
+  return (
+    <div className="pane-launcher-tasks">
+      <span className="pane-launcher-resume-hint">
+        {selected ? "Now pick an agent to work on it:" : "Pick a task to start an agent on, or just launch one:"}
+      </span>
+      <ul>
+        {tasks.map((t) => (
+          <li key={t.slug} className={selected === t.slug ? "selected" : ""}>
+            <button
+              className="pane-launcher-task"
+              aria-pressed={selected === t.slug}
+              title={t.title}
+              onClick={() => onSelect(selected === t.slug ? null : t.slug)}
+            >
+              <span>{t.title}</span>
+              {t.inProgress && <em>in progress</em>}
+            </button>
+            <button title="Open the task file" onClick={() => onOpenEditor({ host: t.hostId, path: t.path })}>
+              <FileText size={13} />
+            </button>
+            <button title="Mark as done" onClick={() => void complete(t)}>
+              <Check size={13} />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {error && <p className="status status-down">{error}</p>}
+    </div>
+  );
+}
+
 // The button row shown inside an empty pane — direct one-click launch per
 // agent instead of a dropdown + separate "go" step.
 function PaneLauncher({
@@ -265,7 +335,13 @@ function PaneLauncher({
   hosts: string[];
   // Pre-fills the editor's path prompt.
   defaultDir: string | null;
-  onLaunch: (adapterName: string | undefined, yolo: boolean, extraArgs: string, host: string | undefined) => void;
+  onLaunch: (
+    adapterName: string | undefined,
+    yolo: boolean,
+    extraArgs: string,
+    host: string | undefined,
+    taskSlug: string | undefined,
+  ) => void;
   onOpenEditor: (editor: PaneEditor) => void;
   // Present when this pane's previous occupant exited but left behind a
   // resumable agent conversation (resume_flag + agent_session_id) — offers
@@ -277,6 +353,7 @@ function PaneLauncher({
   const [host, setHost] = useState("");
   const chosenHost = host || undefined;
   const [browsing, setBrowsing] = useState(false);
+  const [task, setTask] = useState<string | null>(null);
 
   return (
     <div className="pane-launcher">
@@ -289,6 +366,7 @@ function PaneLauncher({
           <span className="pane-launcher-resume-hint">or start something new:</span>
         </div>
       )}
+      {!browsing && <TaskPicker selected={task} onSelect={setTask} onOpenEditor={onOpenEditor} />}
       <div className="pane-launcher-options">
         {hosts.length > 1 && (
           <select
@@ -321,9 +399,20 @@ function PaneLauncher({
         </button>
       </div>
       <div className="pane-launcher-buttons">
-        <button onClick={() => onLaunch(undefined, false, extraArgs, chosenHost)}>Shell</button>
+        <button
+          disabled={task !== null}
+          title={task !== null ? "A task needs an agent" : undefined}
+          onClick={() => onLaunch(undefined, false, extraArgs, chosenHost, undefined)}
+        >
+          Shell
+        </button>
         {adapters.map((a) => (
-          <button key={a.name} onClick={() => onLaunch(a.name, yolo, extraArgs, chosenHost)}>
+          <button
+            key={a.name}
+            disabled={task !== null && !a.promptArgs}
+            title={task !== null && !a.promptArgs ? "Set promptArgs for this agent to start it on a task" : undefined}
+            onClick={() => onLaunch(a.name, yolo, extraArgs, chosenHost, task ?? undefined)}
+          >
             {a.name}
           </button>
         ))}
@@ -576,6 +665,7 @@ function PaneView({
     yolo: boolean,
     extraArgs: string,
     host: string | undefined,
+    taskSlug: string | undefined,
   ) => void;
   onOpenEditor: (paneId: string, editor: PaneEditor) => void;
   onResume: (paneId: string, terminalId: number) => void;
@@ -680,7 +770,7 @@ function PaneView({
           adapters={adapters}
           hosts={hosts}
           defaultDir={defaultDir}
-          onLaunch={(adapterName, yolo, extraArgs, host) => onLaunch(node.id, adapterName, yolo, extraArgs, host)}
+          onLaunch={(...launch) => onLaunch(node.id, ...launch)}
           onOpenEditor={(editor) => onOpenEditor(node.id, editor)}
         />
       ) : !session ? (
@@ -693,7 +783,7 @@ function PaneView({
           adapters={adapters}
           hosts={hosts}
           defaultDir={defaultDir}
-          onLaunch={(adapterName, yolo, extraArgs, host) => onLaunch(node.id, adapterName, yolo, extraArgs, host)}
+          onLaunch={(...launch) => onLaunch(node.id, ...launch)}
           onOpenEditor={(editor) => onOpenEditor(node.id, editor)}
           resume={canResume ? { agentName: adapter!.name, onResume: () => onResume(node.id, session.id) } : undefined}
         />
@@ -978,6 +1068,7 @@ export function TerminalsMain({
     yolo: boolean,
     extraArgs: string,
     host: string | undefined,
+    taskSlug: string | undefined,
   ) => {
     if (!activeLayout || campaignId === null) return;
     setError(null);
@@ -994,6 +1085,7 @@ export function TerminalsMain({
       adapterName && extraArgs.trim() ? extraArgs.trim() : undefined,
       undefined,
       host,
+      taskSlug,
     );
     if (!res.ok) {
       setError(res.error);

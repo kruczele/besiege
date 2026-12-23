@@ -1,7 +1,7 @@
 // MCP server entry point (separate binary from index.ts/daemon).
 // Exposes read tools so agents can query campaign state without hitting
 // GitHub's API directly (rate-limit conservation at fleet scale), plus write
-// tools so an agent can self-claim a PR, register a task, and raise a
+// tools so an agent can self-claim a PR, write down a task, and raise a
 // notification — closing the loop for sessions launched from a GUI pane,
 // which (unlike `besiege dispatch`) never claim anything on their own.
 // Configured per-session via each agent_adapter's mcp_config_flag
@@ -228,21 +228,6 @@ const TOOLS = [
     },
   },
   {
-    name: "pending_tasks",
-    description:
-      "List all open pending tasks for a repo in a campaign. " +
-      "Each entry includes step name, task name, and the task context (instructions to apply). " +
-      "Bundle these alongside the primary work whenever touching a PR.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        repo: { type: "string", description: 'GitHub full name, e.g. "org/repo"' },
-        campaign: CAMPAIGN_PROPERTY,
-      },
-      required: ["repo"],
-    },
-  },
-  {
     name: "failure_pattern",
     description:
       "Look up a known failure signature to get the documented fix. " +
@@ -347,7 +332,7 @@ const TOOLS = [
     description:
       "Remove a single PR record for (repo, githubPrNumber) from tracking entirely — e.g. a stray " +
       "registration left under the wrong step, or a placeholder claim_pr created that never got a real PR. " +
-      "This is a hard delete: the PR's pending tasks and any active claim go with it. It's a no-op (not an " +
+      "This is a hard delete: any active claim goes with it. It's a no-op (not an " +
       "error) if no matching record exists, so it's safe to retry. Not for the normal merged/closed case — " +
       "that's a lifecycle change on an existing record, not a removal.",
     inputSchema: {
@@ -364,8 +349,7 @@ const TOOLS = [
     name: "delete_step",
     description:
       "Permanently remove a step from the campaign's pipeline. This cascades: any PRs still registered " +
-      "under the step (and their pending tasks/claims) and any task definitions for it are deleted along with " +
-      "it, not just checked for emptiness. Use it to clean up a step created by mistake, or one whose PRs " +
+      "under the step (and their claims) are deleted along with it, not just checked for emptiness. Use it to clean up a step created by mistake, or one whose PRs " +
       "have all since been moved to a different step via register_pr. It's a no-op (not an error) if no step " +
       "by that name exists, so it's safe to retry.",
     inputSchema: {
@@ -399,9 +383,9 @@ const TOOLS = [
     name: "create_step",
     description:
       "Declare a step in the campaign's pipeline (e.g. \"Bump dependency\", \"Verify\", \"Cleanup\"), so PRs " +
-      "and tasks can be registered against it. Idempotent by name — calling this again for a step that " +
+      "can be registered against it. Idempotent by name — calling this again for a step that " +
       "already exists just returns it, so it's safe to call up front for every step of a plan without " +
-      "checking first. New steps are appended after the last existing one; claim_pr/register_pr/create_task " +
+      "checking first. New steps are appended after the last existing one; claim_pr/register_pr " +
       "also auto-create a step by this same name the first time you reference it, so this is only needed " +
       "when you want the full pipeline to show up on the campaign board before any PR exists.",
     inputSchema: {
@@ -411,23 +395,6 @@ const TOOLS = [
         campaign: CAMPAIGN_PROPERTY,
       },
       required: ["name"],
-    },
-  },
-  {
-    name: "create_task",
-    description:
-      "Register a new task definition for a step — instructions that should be applied to every PR in " +
-      "that step, effective immediately. Every existing PR in the step automatically gets it added as a " +
-      "pending task; a PR opened after this call should already reflect it via the primary work.",
-    inputSchema: {
-      type: "object" as const,
-      properties: {
-        step: { type: "string", description: "Step name within the campaign" },
-        name: { type: "string", description: "Short task name" },
-        context: { type: "string", description: "Full instructions for applying this task" },
-        campaign: CAMPAIGN_PROPERTY,
-      },
-      required: ["step", "name", "context"],
     },
   },
   {
@@ -513,6 +480,49 @@ const TOOLS = [
       required: ["title", "images"],
     },
   },
+  {
+    name: "create_task",
+    description:
+      "Save a task for a separate agent session to pick up. The user starts that session from Besiege's launcher, " +
+      "choosing the agent and machine. Use it when the user asks to hand work off, and suggest it when a subtask is big enough to " +
+      "deserve its own session rather than a subagent. The new agent sees only this document, possibly on another " +
+      "machine, so make it self-contained: the goal, repo and branch, what is already done, decisions and " +
+      "constraints from the user, relevant files or links, and how to tell it is finished. Push any work it depends " +
+      "on first.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        title: { type: "string", description: 'Short title shown in the launcher, e.g. "Migrate billing to v2 webhooks"' },
+        content: { type: "string", description: "The full task definition, in markdown" },
+      },
+      required: ["title", "content"],
+    },
+  },
+  {
+    name: "list_tasks",
+    description:
+      "List the active tasks created with create_task. inProgress means a live session was started on it.",
+    inputSchema: { type: "object" as const, properties: {}, required: [] },
+  },
+  {
+    name: "read_task",
+    description: "Read the full markdown definition of an active task.",
+    inputSchema: {
+      type: "object" as const,
+      properties: { slug: { type: "string", description: "The task's slug" } },
+      required: ["slug"],
+    },
+  },
+  {
+    name: "complete_task",
+    description:
+      "Mark a task as done, which takes it off the launcher's list. Call it once the user agrees the work is finished.",
+    inputSchema: {
+      type: "object" as const,
+      properties: { slug: { type: "string", description: "The task's slug" } },
+      required: ["slug"],
+    },
+  },
 ];
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
@@ -534,16 +544,6 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         const query = qs.toString();
         const data = await getJson(
           `/campaigns/${encodeURIComponent(campaign)}/prs${query ? `?${query}` : ""}`,
-        );
-        return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
-      }
-
-      case "pending_tasks": {
-        const { repo } = a;
-        const campaign = resolveCampaign(a);
-        if (!repo) throw new Error("repo is required");
-        const data = await getJson(
-          `/campaigns/${encodeURIComponent(campaign)}/pending-tasks?repo=${encodeURIComponent(repo)}`,
         );
         return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
       }
@@ -645,7 +645,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
           return { content: [{ type: "text", text: `No step named '${step}' found — nothing to delete.` }] };
         }
         await deleteJson(`/campaigns/${encodeURIComponent(campaign)}/steps/${match.id}`);
-        return { content: [{ type: "text", text: `Deleted step '${step}' (and any PRs/tasks under it).` }] };
+        return { content: [{ type: "text", text: `Deleted step '${step}' (and any PRs under it).` }] };
       }
 
       case "pin_repo": {
@@ -667,20 +667,6 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         if (!stepName) throw new Error("name is required");
         const stepId = await resolveStepId(campaign, stepName);
         return { content: [{ type: "text", text: `Step '${stepName}' is registered (id ${stepId}).` }] };
-      }
-
-      case "create_task": {
-        const { step, name: taskName, context } = a;
-        const campaign = resolveCampaign(a);
-        if (!step || !taskName || !context) {
-          throw new Error("step, name, and context are all required");
-        }
-        const stepId = await resolveStepId(campaign, step);
-        const data = await postJson(`/campaigns/${encodeURIComponent(campaign)}/steps/${stepId}/tasks`, {
-          name: taskName,
-          context,
-        });
-        return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
       }
 
       case "notify": {
@@ -715,6 +701,33 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         return {
           content: [{ type: "text", text: `Added ${added.length} image(s) to "${title}" in ${join(galleryDir, slug)}.` }],
         };
+      }
+
+      case "create_task": {
+        const { title, content } = a;
+        if (!title?.trim() || !content?.trim()) throw new Error("title and content are required");
+        const { slug } = await postJson<{ slug: string }>("/tasks", { title, content });
+        return {
+          content: [{ type: "text", text: `Created task '${slug}'. The user can start an agent on it from any empty Besiege pane.` }],
+        };
+      }
+
+      case "list_tasks": {
+        return { content: [{ type: "text", text: JSON.stringify(await getJson("/tasks"), null, 2) }] };
+      }
+
+      case "read_task": {
+        const { slug } = a;
+        if (!slug) throw new Error("slug is required");
+        const text = await getJson<string>(`/tasks/${encodeURIComponent(slug)}/content`);
+        return { content: [{ type: "text", text }] };
+      }
+
+      case "complete_task": {
+        const { slug } = a;
+        if (!slug) throw new Error("slug is required");
+        await postJson(`/tasks/${encodeURIComponent(slug)}/complete`, {});
+        return { content: [{ type: "text", text: `Task '${slug}' is done.` }] };
       }
 
       default:

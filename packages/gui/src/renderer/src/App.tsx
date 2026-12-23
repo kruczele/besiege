@@ -42,7 +42,6 @@ import type {
   OverseerNeed,
   PrGridRow,
   SessionOverview,
-  TaskDefinition,
   TerminalSession,
 } from "../../shared/types.js";
 import { CommandPalette, usePaletteShortcut } from "./CommandPalette.js";
@@ -903,9 +902,6 @@ function PrBoard({
                                           ) : (
                                             p.repoName
                                           )}
-                                          {p.pendingTasksCount > 0 && (
-                                            <span className="pending-badge"> +{p.pendingTasksCount} pending</span>
-                                          )}
                                         </span>
                                         <button
                                           className="pr-board-pr-delete"
@@ -1210,10 +1206,10 @@ function CampaignsPanel({
   const handleDelete = async () => {
     if (!selectedCampaign) return;
     // Cascading and permanent (unlike archive) — everything under the
-    // campaign (PRs, tasks, claims, terminal sessions) goes with it.
+    // campaign (PRs, claims, terminal sessions) goes with it.
     if (
       !window.confirm(
-        `Permanently delete "${selectedCampaign.name}" and everything under it (PRs, tasks, claims, terminal sessions)? This can't be undone.`,
+        `Permanently delete "${selectedCampaign.name}" and everything under it (PRs, claims, terminal sessions)? This can't be undone.`,
       )
     ) {
       return;
@@ -1344,15 +1340,12 @@ function CampaignsPanel({
         </>
       )}
 
-      {selectedId !== null && <TasksPanel campaignId={selectedId} steps={steps} onStepsChange={setSteps} />}
+      {selectedId !== null && <StepsPanel campaignId={selectedId} steps={steps} onStepsChange={setSteps} />}
     </div>
   );
 }
 
-// Human-authored task definitions per step — instructions applied to every PR
-// in that step (agents can also self-serve this via the create_task MCP
-// tool; this is the same underlying route, just from the GUI side).
-function TasksPanel({
+function StepsPanel({
   campaignId,
   steps,
   onStepsChange,
@@ -1361,25 +1354,11 @@ function TasksPanel({
   steps: CampaignStep[];
   onStepsChange: (steps: CampaignStep[]) => void;
 }) {
-  const [selectedStepId, setSelectedStepId] = useState<number | null>(null);
-  const [tasks, setTasks] = useState<TaskDefinition[]>([]);
-  const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState("");
-  const [context, setContext] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editContext, setEditContext] = useState("");
-
   const [stepError, setStepError] = useState<string | null>(null);
   const [showStepForm, setShowStepForm] = useState(false);
   const [newStepName, setNewStepName] = useState("");
   const [editingStepId, setEditingStepId] = useState<number | null>(null);
   const [editStepName, setEditStepName] = useState("");
-
-  useEffect(() => {
-    setSelectedStepId((cur) => (cur !== null && steps.some((s) => s.id === cur) ? cur : (steps[0]?.id ?? null)));
-  }, [steps]);
 
   const reloadSteps = async () => {
     const res = await window.api.listSteps(campaignId);
@@ -1422,7 +1401,7 @@ function TasksPanel({
   const removeStep = async (step: CampaignStep) => {
     if (
       !window.confirm(
-        `Permanently delete step "${step.name}" and everything under it (tasks, PRs, claims)? This can't be undone.`,
+        `Permanently delete step "${step.name}" and everything under it (PRs, claims)? This can't be undone.`,
       )
     ) {
       return;
@@ -1436,71 +1415,8 @@ function TasksPanel({
     reloadSteps();
   };
 
-  const reload = async (stepId: number) => {
-    const res = await window.api.listTasks(campaignId, stepId);
-    if (res.ok) setTasks(res.result);
-  };
-
-  useEffect(() => {
-    if (selectedStepId !== null) reload(selectedStepId);
-    else setTasks([]);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaignId, selectedStepId]);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedStepId === null) return;
-    setError(null);
-    const res = await window.api.createTask(campaignId, selectedStepId, name, context);
-    if (!res.ok) {
-      setError(res.error);
-      return;
-    }
-    setName("");
-    setContext("");
-    setShowForm(false);
-    reload(selectedStepId);
-  };
-
-  const retire = async (taskId: number) => {
-    if (selectedStepId === null) return;
-    await window.api.retireTask(campaignId, selectedStepId, taskId);
-    reload(selectedStepId);
-  };
-
-  const remove = async (taskId: number) => {
-    if (selectedStepId === null) return;
-    const res = await window.api.deleteTask(campaignId, selectedStepId, taskId);
-    if (!res.ok) setError(res.error);
-    reload(selectedStepId);
-  };
-
-  const startEdit = (task: TaskDefinition) => {
-    setEditingId(task.id);
-    setEditName(task.name);
-    setEditContext(task.context);
-  };
-
-  const cancelEdit = () => setEditingId(null);
-
-  const saveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (selectedStepId === null || editingId === null) return;
-    setError(null);
-    const res = await window.api.updateTask(campaignId, selectedStepId, editingId, {
-      name: editName,
-      context: editContext,
-    });
-    if (!res.ok) {
-      setError(res.error);
-      return;
-    }
-    setEditingId(null);
-    reload(selectedStepId);
-  };
-
   return (
-    <div className="tasks-panel">
+    <div className="steps-panel">
       <h2>Steps</h2>
       <div className="campaign-picker">
         {steps.map((s) =>
@@ -1520,12 +1436,7 @@ function TasksPanel({
             </form>
           ) : (
             <div key={s.id} className="campaign-picker-pill">
-              <button
-                className={`campaign-picker-btn ${selectedStepId === s.id ? "selected" : ""}`}
-                onClick={() => setSelectedStepId(s.id)}
-              >
-                {s.name}
-              </button>
+              <span className="campaign-picker-btn">{s.name}</span>
               <button className="step-icon-btn" title="Rename step" onClick={() => startEditStep(s)}>
                 <Pencil size={12} />
               </button>
@@ -1566,83 +1477,7 @@ function TasksPanel({
 
       {stepError && <p className="status status-down">{stepError}</p>}
 
-      {steps.length === 0 && <span className="empty-hint">No steps yet — add one to start creating tasks.</span>}
-
-      {steps.length > 0 && (
-        <>
-          <h2>Tasks</h2>
-
-          {error && <p className="status status-down">{error}</p>}
-
-          <ul className="rule-list">
-            {tasks.length === 0 && <span className="empty-hint">No tasks for this step yet.</span>}
-            {tasks.map((t) =>
-              editingId === t.id ? (
-                <li key={t.id} className="rule-item">
-                  <form className="rule-edit-form" onSubmit={saveEdit}>
-                    <div className="rule-item-row">
-                      <input value={editName} onChange={(e) => setEditName(e.target.value)} />
-                      <div className="rule-item-actions">
-                        <button type="submit">Save</button>
-                        <button type="button" onClick={cancelEdit}>
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                    <textarea
-                      className="rule-item-context rule-edit-context"
-                      value={editContext}
-                      onChange={(e) => setEditContext(e.target.value)}
-                    />
-                  </form>
-                </li>
-              ) : (
-                <li key={t.id} className="rule-item">
-                  <div className="rule-item-row">
-                    <code>{t.name}</code>
-                    <div className="rule-item-actions">
-                      <button onClick={() => startEdit(t)}>Edit</button>
-                      <button onClick={() => remove(t.id)}>Delete</button>
-                      <button onClick={() => retire(t.id)}>Retire</button>
-                    </div>
-                  </div>
-                  <span className="rule-item-context">{t.context}</span>
-                </li>
-              ),
-            )}
-          </ul>
-
-          {showForm ? (
-            <form className="rule-form" onSubmit={submit}>
-              <input autoFocus placeholder="task name" value={name} onChange={(e) => setName(e.target.value)} />
-              <textarea
-                placeholder="instructions to apply to every PR in this step"
-                value={context}
-                onChange={(e) => setContext(e.target.value)}
-              />
-              <div className="rule-item-actions">
-                <button type="submit" disabled={!name.trim() || !context.trim()}>
-                  Add task
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowForm(false);
-                    setName("");
-                    setContext("");
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
-          ) : (
-            <button className="btn" onClick={() => setShowForm(true)}>
-              Add task
-            </button>
-          )}
-        </>
-      )}
+      {steps.length === 0 && <span className="empty-hint">No steps yet.</span>}
     </div>
   );
 }

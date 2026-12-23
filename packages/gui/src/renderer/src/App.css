@@ -1226,34 +1226,21 @@ kbd {
   color: var(--accent);
 }
 
-.tasks-panel {
+.steps-panel {
   margin-top: 1.5rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
 }
 
-.tasks-panel h2 {
+.steps-panel h2 {
   font-size: var(--text-lg);
   color: var(--text-secondary);
   font-weight: 600;
   margin: 0 0 0.75rem;
 }
 
-.tasks-panel .campaign-picker {
+.steps-panel .campaign-picker {
   margin-bottom: 0.75rem;
-}
-
-.tasks-panel .rule-list {
-  margin-bottom: 0.75rem;
-}
-
-.tasks-panel .rule-form {
-  max-width: 28rem;
-}
-
-.pending-badge {
-  font-size: var(--text-xs);
-  color: var(--warning);
 }
 
 .claim-list {
@@ -1829,8 +1816,79 @@ kbd {
   cursor: pointer;
 }
 
-.pane-launcher-buttons button:hover {
+.pane-launcher-buttons button:hover:not(:disabled) {
   background: var(--surface-active-hover);
+}
+
+.pane-launcher-buttons button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pane-launcher-tasks {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  width: min(28rem, 100%);
+}
+
+.pane-launcher-tasks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-height: 11rem;
+  overflow-y: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.pane-launcher-tasks li {
+  display: flex;
+  align-items: center;
+}
+
+.pane-launcher-tasks li.selected {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.pane-launcher-tasks button {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
+  padding: 0.35rem 0.5rem;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.pane-launcher-tasks button:hover {
+  color: var(--text);
+}
+
+.pane-launcher-tasks .pane-launcher-task {
+  flex: 1;
+  min-width: 0;
+  gap: 0.5rem;
+  color: var(--text);
+  text-align: left;
+}
+
+.pane-launcher-task span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-launcher-task em {
+  flex-shrink: 0;
+  color: var(--text-secondary);
 }
 
 /* ── Fleet ── */

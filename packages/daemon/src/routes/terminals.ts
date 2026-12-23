@@ -3,6 +3,7 @@ import type Database from "better-sqlite3";
 import type { WebSocket } from "ws";
 import { activityOf, type OpenNotification } from "../activity.js";
 import { fleetToken, hostUrl } from "../fleet.js";
+import { isActiveTask } from "../tasks.js";
 import { ORIGIN_HOST_HEADER, hostId as selfId } from "../host.js";
 import * as ptyHost from "../pty-host.js";
 import { openRemoteStream } from "../remote-exec.js";
@@ -39,6 +40,7 @@ const toSession = (r: TerminalSessionRow) => ({
   agentAdapterName: r.agent_adapter_name,
   yolo: Boolean(r.yolo),
   extraArgs: r.extra_args,
+  taskSlug: r.task_slug,
   agentSessionId: r.agent_session_id,
   hostId: sessionHost(r),
   execId: r.exec_id,
@@ -302,6 +304,8 @@ export function registerTerminalRoutes(app: FastifyInstance, db: Database.Databa
       host?: string;
       // Tags (fleet.yaml) the chosen host must have.
       requires?: string[];
+      // Start the agent on this task (GET /tasks).
+      taskSlug?: string;
     };
   }>("/campaigns/:campaignId/terminals", async (req, reply) => {
     const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(req.params.campaignId) as
@@ -347,6 +351,18 @@ export function registerTerminalRoutes(app: FastifyInstance, db: Database.Databa
       return { error: "campaign has no default_dir; pass cwd explicitly" };
     }
 
+    const taskSlug = req.body?.taskSlug;
+    if (taskSlug !== undefined) {
+      if (!req.body?.agentAdapterName) {
+        reply.code(400);
+        return { error: "a task needs an agent to work on it" };
+      }
+      if (!isActiveTask(taskSlug)) {
+        reply.code(404);
+        return { error: "no active task with that slug" };
+      }
+    }
+
     // The adapter is validated by whichever host the session lands on, since
     // agents.local.yaml is per machine.
     const result = await spawnSession(db, {
@@ -359,6 +375,7 @@ export function registerTerminalRoutes(app: FastifyInstance, db: Database.Databa
       origin,
       host: req.body?.host,
       requires: req.body?.requires,
+      taskSlug,
     });
     return sendSpawnResult(db, result, reply);
   });

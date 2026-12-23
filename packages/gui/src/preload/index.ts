@@ -11,12 +11,12 @@ import type {
   FleetOverview,
   FleetServiceInput,
   Gallery,
+  Task,
   Notification,
   SessionOverview,
   StatusUpdate,
   PaneNode,
   PrGridRow,
-  TaskDefinition,
   DirListing,
   FileContent,
   TerminalLayout,
@@ -88,27 +88,6 @@ const api = {
   unarchiveCampaign: (id: number): Promise<DaemonResult<Campaign>> => ipcRenderer.invoke("campaigns:unarchive", id),
   deleteCampaign: (id: number): Promise<DaemonResult<void>> => ipcRenderer.invoke("campaigns:delete", id),
 
-  listTasks: (campaignId: number, stepId: number): Promise<DaemonResult<TaskDefinition[]>> =>
-    ipcRenderer.invoke("tasks:list", campaignId, stepId),
-  createTask: (
-    campaignId: number,
-    stepId: number,
-    name: string,
-    context: string,
-  ): Promise<DaemonResult<TaskDefinition>> =>
-    ipcRenderer.invoke("tasks:create", campaignId, stepId, name, context),
-  retireTask: (campaignId: number, stepId: number, taskId: number): Promise<DaemonResult<TaskDefinition>> =>
-    ipcRenderer.invoke("tasks:retire", campaignId, stepId, taskId),
-  updateTask: (
-    campaignId: number,
-    stepId: number,
-    taskId: number,
-    fields: Partial<{ name: string; context: string }>,
-  ): Promise<DaemonResult<TaskDefinition>> =>
-    ipcRenderer.invoke("tasks:update", campaignId, stepId, taskId, fields),
-  deleteTask: (campaignId: number, stepId: number, taskId: number): Promise<DaemonResult<void>> =>
-    ipcRenderer.invoke("tasks:delete", campaignId, stepId, taskId),
-
   releaseClaim: (prId: number): Promise<DaemonResult<void>> => ipcRenderer.invoke("claims:release", prId),
 
   listAllSessions: (): Promise<DaemonResult<SessionOverview[]>> => ipcRenderer.invoke("terminals:list-all"),
@@ -123,6 +102,7 @@ const api = {
     extraArgs: string | undefined,
     resumeFromTerminalId: number | undefined,
     host: string | undefined,
+    taskSlug?: string,
   ): Promise<DaemonResult<TerminalSession>> =>
     ipcRenderer.invoke(
       "terminals:create",
@@ -134,6 +114,7 @@ const api = {
       extraArgs,
       resumeFromTerminalId,
       host,
+      taskSlug,
     ),
   killTerminal: (id: number): Promise<DaemonResult<{ ok: boolean }>> =>
     ipcRenderer.invoke("terminals:kill", id),
@@ -175,6 +156,9 @@ const api = {
   writeTerminal: (id: number, data: string): Promise<void> => ipcRenderer.invoke("terminal:write", id, data),
   resizeTerminal: (id: number, cols: number, rows: number): Promise<void> =>
     ipcRenderer.invoke("terminal:resize", id, cols, rows),
+  listTasks: (): Promise<DaemonResult<Task[]>> => ipcRenderer.invoke("tasks:list"),
+  completeTask: (slug: string): Promise<DaemonResult<{ ok: boolean }>> =>
+    ipcRenderer.invoke("tasks:complete", slug),
   listGalleries: (campaignId: number): Promise<DaemonResult<Gallery[]>> =>
     ipcRenderer.invoke("galleries:list", campaignId),
   // Served by main's protocol handler, since the page itself can't reach the daemon.

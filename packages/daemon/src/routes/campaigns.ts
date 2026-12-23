@@ -169,6 +169,8 @@ export function registerCampaignRoutes(app: FastifyInstance, db: Database.Databa
   // everything underneath the campaign. Foreign keys are enforced (db.ts
   // pragma), so children must go first, in dependency order; only
   // terminal_layouts/terminal_layout_members cascade on their own (0018).
+  // pr_pending_tasks and task_definitions belong to a removed feature, but
+  // their old rows still reference PRs and steps.
   // Live terminal sessions go through removeSession so their pty actually
   // gets killed, not just the row deleted out from under it.
   app.delete<{ Params: { id: string } }>("/campaigns/:id", async (req, reply) => {

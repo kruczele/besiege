@@ -14,6 +14,9 @@ export interface AgentConfig {
   binary: string;
   yoloFlag?: string;
   mcpConfigFlag?: string;
+  // How to open an interactive session with a first message already sent;
+  // {prompt} is substituted. Always passed last. Needed to start on a task.
+  promptArgs?: string;
   sessionIdFlag?: string;
   resumeFlag?: string;
   // For CLIs with no per-launch --mcp-config-style flag (e.g. agy, where

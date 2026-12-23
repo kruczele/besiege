@@ -227,6 +227,24 @@ control plane and keeps it at the same path in its own `gallery/`. The control
 plane keeps a copy as well, so an image that was viewed once stays available
 when the publishing host is asleep.
 
+## Handing work to another session
+
+A task is a markdown file in `tasks/` in the control plane's state folder
+(`~/.local/state/besiege/tasks/` by default). Agents add them with the
+`create_task` MCP tool; a file you put there yourself works the same. The
+first `# ` heading is the title.
+
+Empty panes list the active tasks. Pick one, then a machine and an agent: the
+session starts with a message telling it to read the task (`read_task`, or
+`curl` on the daemon's socket for agents without Besiege's MCP tools), say what
+it plans to do and wait for confirmation. A task with a live session started on
+it is marked "in progress". Marking one as done, from the pane or with
+`complete_task`, moves its file to `tasks/done/`.
+
+Starting an agent on a task needs `promptArgs` in its adapter. An entry in
+`agents.local.yaml` replaces the default of the same name entirely, so add it
+there too.
+
 ## Waiting for something to happen
 
 `GET /events` is a server-sent event stream, so a client can sleep instead of

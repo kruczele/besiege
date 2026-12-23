@@ -18,16 +18,6 @@ interface PrRow {
   created_at: string;
 }
 
-interface PendingTaskRow {
-  id: number;
-  pr_id: number;
-  task_definition_id: number;
-  task_name: string;
-  task_context: string;
-  closed_at: string | null;
-  created_at: string;
-}
-
 interface ClaimRow {
   id: number;
   pr_id: number;
@@ -120,9 +110,7 @@ export function registerPrRoutes(
         `SELECT p.*,
                 cr.github_full_name AS repo_name,
                 cs.name AS step_name,
-                cs.step_order,
-                (SELECT COUNT(*) FROM pr_pending_tasks pt
-                 WHERE pt.pr_id = p.id AND pt.closed_at IS NULL) AS pending_tasks_count
+                cs.step_order
          FROM prs p
          JOIN campaign_repos cr ON cr.id = p.repo_id
          LEFT JOIN campaign_steps cs ON cs.id = p.step_id
@@ -134,7 +122,6 @@ export function registerPrRoutes(
         repo_name: string;
         step_name: string | null;
         step_order: number | null;
-        pending_tasks_count: number;
       })[];
 
     return rows.map((r) => ({
@@ -142,7 +129,6 @@ export function registerPrRoutes(
       repoName: r.repo_name,
       stepName: r.step_name,
       stepOrder: r.step_order,
-      pendingTasksCount: r.pending_tasks_count,
     }));
   });
 
@@ -335,121 +321,6 @@ export function registerPrRoutes(
     })();
     reply.code(204);
   });
-
-  // Pending tasks for a PR, joined with task name and context for the agent.
-  app.get<{ Params: { id: string }; Querystring: { includeClosed?: string } }>(
-    "/prs/:id/pending-tasks",
-    async (req, reply) => {
-      const pr = db.prepare("SELECT id FROM prs WHERE id = ?").get(req.params.id);
-      if (!pr) {
-        reply.code(404);
-        return { error: "not found" };
-      }
-      const includeClosed = req.query.includeClosed === "true";
-      const rows = (
-        includeClosed
-          ? db
-              .prepare(
-                `SELECT pt.*, td.name AS task_name, td.context AS task_context
-                 FROM pr_pending_tasks pt
-                 JOIN task_definitions td ON td.id = pt.task_definition_id
-                 WHERE pt.pr_id = ?
-                 ORDER BY pt.id ASC`,
-              )
-              .all(req.params.id)
-          : db
-              .prepare(
-                `SELECT pt.*, td.name AS task_name, td.context AS task_context
-                 FROM pr_pending_tasks pt
-                 JOIN task_definitions td ON td.id = pt.task_definition_id
-                 WHERE pt.pr_id = ? AND pt.closed_at IS NULL
-                 ORDER BY pt.id ASC`,
-              )
-              .all(req.params.id)
-      ) as PendingTaskRow[];
-
-      return rows.map((r) => ({
-        id: r.id,
-        prId: r.pr_id,
-        taskDefinitionId: r.task_definition_id,
-        taskName: r.task_name,
-        taskContext: r.task_context,
-        closedAt: r.closed_at,
-        createdAt: r.created_at,
-      }));
-    },
-  );
-
-  // Mark a pending task as closed (agent reports it was applied).
-  app.post<{ Params: { id: string; taskDefinitionId: string } }>(
-    "/prs/:id/pending-tasks/:taskDefinitionId/close",
-    async (req, reply) => {
-      const result = db
-        .prepare(
-          "UPDATE pr_pending_tasks SET closed_at = ? WHERE pr_id = ? AND task_definition_id = ? AND closed_at IS NULL",
-        )
-        .run(new Date().toISOString(), req.params.id, req.params.taskDefinitionId);
-      if (result.changes === 0) {
-        reply.code(404);
-        return { error: "pending task not found or already closed" };
-      }
-      return { ok: true };
-    },
-  );
-
-  // All open pending tasks across a campaign, optionally filtered by repo.
-  // Used by the MCP pending_tasks tool so agents see what work is outstanding.
-  app.get<{ Params: { campaignId: string }; Querystring: { repo?: string } }>(
-    "/campaigns/:campaignId/pending-tasks",
-    async (req, reply) => {
-      const campaign = db.prepare("SELECT id FROM campaigns WHERE id = ?").get(req.params.campaignId);
-      if (!campaign) {
-        reply.code(404);
-        return { error: "campaign not found" };
-      }
-      const repoClause = req.query.repo ? `AND cr.github_full_name = ?` : "";
-      const params: unknown[] = [req.params.campaignId];
-      if (req.query.repo) params.push(req.query.repo);
-
-      const rows = db
-        .prepare(
-          `SELECT pt.id, pt.pr_id, pt.task_definition_id,
-                  td.name AS task_name, td.context AS task_context,
-                  cs.name AS step_name, cs.step_order,
-                  cr.github_full_name AS repo_name
-           FROM pr_pending_tasks pt
-           JOIN prs p ON p.id = pt.pr_id
-           JOIN task_definitions td ON td.id = pt.task_definition_id
-           JOIN campaign_steps cs ON cs.id = p.step_id
-           JOIN campaign_repos cr ON cr.id = p.repo_id
-           WHERE cs.campaign_id = ?
-             AND pt.closed_at IS NULL
-             ${repoClause}
-           ORDER BY cs.step_order ASC, cr.github_full_name ASC, pt.id ASC`,
-        )
-        .all(...params) as {
-          id: number;
-          pr_id: number;
-          task_definition_id: number;
-          task_name: string;
-          task_context: string;
-          step_name: string;
-          step_order: number;
-          repo_name: string;
-        }[];
-
-      return rows.map((r) => ({
-        id: r.id,
-        prId: r.pr_id,
-        taskDefinitionId: r.task_definition_id,
-        taskName: r.task_name,
-        taskContext: r.task_context,
-        stepName: r.step_name,
-        stepOrder: r.step_order,
-        repoName: r.repo_name,
-      }));
-    },
-  );
 
   // Trigger full campaign sync (async — returns 202).
   app.post<{ Params: { campaignId: string } }>("/campaigns/:campaignId/sync", async (req, reply) => {

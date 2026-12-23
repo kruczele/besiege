@@ -15,6 +15,7 @@ import type {
   FleetService,
   FleetServiceInput,
   Gallery,
+  Task,
   Notification,
   SessionOverview,
   StatusUpdate,
@@ -22,8 +23,6 @@ import type {
   Pr,
   PrClaim,
   PrGridRow,
-  PrPendingTask,
-  TaskDefinition,
   TerminalLayout,
   TerminalSession,
 } from "../shared/types.js";
@@ -44,8 +43,6 @@ export type {
   Pr,
   PrClaim,
   PrGridRow,
-  PrPendingTask,
-  TaskDefinition,
   TerminalLayout,
   TerminalSession,
 };
@@ -156,33 +153,6 @@ export const deleteRepo = (campaignId: number, repoId: number) =>
 export const setRepoPinned = (campaignId: number, repoId: number, pinned: boolean) =>
   callDaemon<CampaignRepo>("PATCH", `/campaigns/${campaignId}/repos/${repoId}`, { pinned });
 
-// Task definitions
-export const fetchTasks = (campaignId: number, stepId: number) =>
-  callDaemon<TaskDefinition[]>("GET", `/campaigns/${campaignId}/steps/${stepId}/tasks`);
-export const createTask = (campaignId: number, stepId: number, name: string, context: string) =>
-  callDaemon<TaskDefinition>("POST", `/campaigns/${campaignId}/steps/${stepId}/tasks`, {
-    name,
-    context,
-  });
-export const retireTask = (campaignId: number, stepId: number, taskId: number) =>
-  callDaemon<TaskDefinition>(
-    "POST",
-    `/campaigns/${campaignId}/steps/${stepId}/tasks/${taskId}/retire`,
-  );
-export const updateTask = (
-  campaignId: number,
-  stepId: number,
-  taskId: number,
-  fields: Partial<{ name: string; context: string }>,
-) =>
-  callDaemon<TaskDefinition>(
-    "PATCH",
-    `/campaigns/${campaignId}/steps/${stepId}/tasks/${taskId}`,
-    fields,
-  );
-export const deleteTask = (campaignId: number, stepId: number, taskId: number) =>
-  callDaemon<void>("DELETE", `/campaigns/${campaignId}/steps/${stepId}/tasks/${taskId}`);
-
 // PRs
 export const fetchCampaignPrs = (campaignId: number, filter?: "needs-me") =>
   callDaemon<PrGridRow[]>(
@@ -204,10 +174,6 @@ export const registerPr = (
 export const updatePr = (id: number, fields: Partial<Pr>) =>
   callDaemon<Pr>("PATCH", `/prs/${id}`, fields);
 export const deletePr = (id: number) => callDaemon<void>("DELETE", `/prs/${id}`);
-export const fetchPendingTasks = (prId: number) =>
-  callDaemon<PrPendingTask[]>("GET", `/prs/${prId}/pending-tasks`);
-export const closePendingTask = (prId: number, taskDefinitionId: number) =>
-  callDaemon<{ ok: boolean }>("POST", `/prs/${prId}/pending-tasks/${taskDefinitionId}/close`);
 export const triggerCampaignSync = (campaignId: number) =>
   callDaemon<{ queued: boolean }>("POST", `/campaigns/${campaignId}/sync`);
 export const triggerPrSync = (prId: number) =>
@@ -252,6 +218,7 @@ export const createTerminal = (
   extraArgs?: string,
   resumeFromTerminalId?: number,
   host?: string,
+  taskSlug?: string,
 ) =>
   callDaemon<TerminalSession>("POST", `/campaigns/${campaignId}/terminals`, {
     cwd,
@@ -261,6 +228,7 @@ export const createTerminal = (
     extraArgs,
     resumeFromTerminalId,
     host,
+    taskSlug,
   });
 export const getTerminal = (id: number) => callDaemon<TerminalSession>("GET", `/terminals/${id}`);
 export const getTerminalByAgentSession = (agentSessionId: string) =>
@@ -294,5 +262,8 @@ export const fetchDirectory = (host: string | null, path: string) =>
 export const callOverseer = <T>(path: string, body?: object) =>
   callDaemon<T>(body === undefined ? "GET" : "POST", `/overseer${path}`, body);
 
+export const fetchTasks = () => callDaemon<Task[]>("GET", "/tasks");
+export const completeTask = (slug: string) =>
+  callDaemon<{ ok: boolean }>("POST", `/tasks/${encodeURIComponent(slug)}/complete`);
 export const fetchGalleries = (campaignId: number) =>
   callDaemon<Gallery[]>("GET", `/campaigns/${campaignId}/galleries`);
