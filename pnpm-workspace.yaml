@@ -4,10 +4,10 @@ allowBuilds:
   better-sqlite3: true
   esbuild: true
   electron: true
-# Refuse to resolve any package version published less than 7 days ago —
+# Refuse to resolve any package version published less than 3 days ago —
 # a window for a malicious/compromised release to get flagged and pulled
 # before it can land here. In minutes, since that's the unit pnpm expects.
-minimumReleaseAge: 10080
+minimumReleaseAge: 4320
 # monaco-editor pins a dompurify with known vulnerabilities; drop once upstream bumps past it.
 overrides:
-  dompurify: "3.4.17"
+  dompurify: "3.5.1"

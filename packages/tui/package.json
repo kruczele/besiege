@@ -15,7 +15,7 @@
   "dependencies": {
     "daemon": "workspace:*",
     "neo-blessed": "0.2.0",
-    "ws": "8.22.1"
+    "ws": "8.23.2"
   },
   "devDependencies": {
     "@types/blessed": "0.1.27",
