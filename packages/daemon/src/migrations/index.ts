@@ -790,6 +790,10 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    name: "0044_campaign_icon",
+    sql: "ALTER TABLE campaigns ADD COLUMN icon TEXT;",
+  },
 ];
 
 // Seeded as a besiege_only '*' rule, like the orientation rule below — plain

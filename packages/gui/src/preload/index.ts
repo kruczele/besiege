@@ -81,7 +81,7 @@ const api = {
   ): Promise<DaemonResult<Campaign>> => ipcRenderer.invoke("campaigns:create", name, description, defaultDir),
   updateCampaign: (
     id: number,
-    fields: Partial<{ name: string; description: string | null; default_dir: string | null }>,
+    fields: Partial<{ name: string; description: string | null; default_dir: string | null; icon: string | null }>,
   ): Promise<DaemonResult<Campaign>> => ipcRenderer.invoke("campaigns:update", id, fields),
   archiveCampaign: (id: number): Promise<DaemonResult<Campaign>> => ipcRenderer.invoke("campaigns:archive", id),
   unarchiveCampaign: (id: number): Promise<DaemonResult<Campaign>> => ipcRenderer.invoke("campaigns:unarchive", id),

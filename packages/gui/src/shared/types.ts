@@ -52,6 +52,7 @@ export interface Campaign {
   name: string;
   description: string | null;
   defaultDir: string | null;
+  icon: string | null;
   createdAt: string;
   archivedAt: string | null;
 }
