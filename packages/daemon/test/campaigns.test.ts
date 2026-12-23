@@ -67,3 +67,36 @@ it("shows an icon set on one device to another one with the same primary", async
   const seen = (await (await y("/campaigns")).json()) as { id: number; icon: string | null }[];
   assert.equal(seen.find((c) => c.id === id)?.icon, "🚀");
 });
+
+it("deletes a campaign whose PRs, with and without a step, have claims and pending tasks", async (t) => {
+  const db = openDb();
+  const app = await buildServer(db);
+  t.after(async () => {
+    await app.close();
+    db.close();
+  });
+  const insert = (sql: string, ...args: unknown[]) => (db.prepare(`${sql} RETURNING id`).get(...args) as { id: number }).id;
+  const seed = (name: string) => {
+    const campaign = insert("INSERT INTO campaigns (name, created_at) VALUES (?, 'x')", name);
+    const step = insert("INSERT INTO campaign_steps (campaign_id, name, step_order, created_at) VALUES (?, 's', 1, 'x')", campaign);
+    const repo = insert("INSERT INTO campaign_repos (campaign_id, github_full_name, created_at) VALUES (?, 'a/b', 'x')", campaign);
+    const task = insert("INSERT INTO task_definitions (step_id, name, context, since, created_at) VALUES (?, 't', 'c', 'x', 'x')", step);
+    const prs = [step, null].map((stepId) => {
+      const pr = insert("INSERT INTO prs (step_id, repo_id, created_at) VALUES (?, ?, 'x')", stepId, repo);
+      insert("INSERT INTO pr_claims (pr_id, agent_id, session_id, claimed_at, heartbeat_at) VALUES (?, 'a', 's', 'x', 'x')", pr);
+      insert("INSERT INTO pr_pending_tasks (pr_id, task_definition_id, created_at) VALUES (?, ?, 'x')", pr, task);
+      return pr;
+    });
+    return { campaign, prs };
+  };
+  const doomed = seed("Doomed");
+  const kept = seed("Kept");
+
+  const res = await app.inject({ method: "DELETE", url: `/campaigns/${doomed.campaign}` });
+  assert.equal(res.statusCode, 204, res.body);
+  assert.equal(db.prepare("SELECT 1 FROM campaigns WHERE id = ?").get(doomed.campaign), undefined);
+  const prIds = (table: string) =>
+    (db.prepare(`SELECT pr_id FROM ${table} ORDER BY pr_id`).all() as { pr_id: number }[]).map((r) => r.pr_id);
+  assert.deepEqual(prIds("pr_claims"), kept.prs);
+  assert.deepEqual(prIds("pr_pending_tasks"), kept.prs);
+});
