@@ -7,6 +7,7 @@ import { registerNotificationRoutes } from "./routes/notifications.js";
 import { registerStatusUpdateRoutes } from "./routes/status-updates.js";
 import { registerCampaignRoutes } from "./routes/campaigns.js";
 import { registerTaskRoutes } from "./routes/tasks.js";
+import { registerOverseerRoutes } from "./routes/overseer.js";
 import { registerPrRoutes } from "./routes/prs.js";
 import { registerFailureRoutes } from "./routes/failures.js";
 import { registerTerminalRoutes } from "./routes/terminals.js";
@@ -100,6 +101,7 @@ export async function buildServer(
   registerFleetRoutes(app, db);
   registerTunnelRoutes(app);
   registerEventRoutes(app);
+  registerOverseerRoutes(app);
 
   return app;
 }

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   acknowledgeNotification,
+  callOverseer,
   archiveCampaign,
   unarchiveCampaign,
   createCampaign,
@@ -174,6 +175,7 @@ daemonHandle("notifications:list", (unacknowledgedOnly: boolean) =>
   fetchNotifications(unacknowledgedOnly),
 );
 daemonHandle("status-updates:list", (limit?: number) => fetchStatusUpdates(limit));
+daemonHandle("overseer:call", (path: string, body?: object) => callOverseer(path, body));
 daemonHandle("notifications:ack", (id: number) => acknowledgeNotification(id));
 daemonHandle("campaigns:list", (includeArchived?: boolean) => fetchCampaigns(includeArchived));
 daemonHandle("campaigns:steps", (campaignId: number) => fetchSteps(campaignId));

@@ -226,6 +226,13 @@ polling. One event exists so far:
 Events aren't stored, so a client that was away should read the current state
 after connecting.
 
+## Overseer
+
+`/overseer/*` is passed through to Overseer's socket on the control plane
+(`$OVERSEER_HOME/overseer.sock`, default `~/.overseer`), so the GUI reaches it
+from any machine. Without Overseer it answers 503 and the GUI shows the plain
+inbox.
+
 ## Wiring Claude Code hooks
 
 Config injection and the notification inbox are both driven by Claude

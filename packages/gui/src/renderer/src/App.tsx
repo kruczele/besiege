@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -43,6 +43,7 @@ import type {
 } from "../../shared/types.js";
 import { CommandPalette, usePaletteShortcut } from "./CommandPalette.js";
 import { FleetMap } from "./FleetMap.js";
+import { notificationIdOf, openNeeds, OverseerPanel, useOverseer } from "./OverseerPanel.js";
 import { mostUrgent, sessionTitle, useActivityById, useSessionOverview } from "./sessions.js";
 import { TerminalsMain } from "./Terminals.js";
 import { ActivityDot, Collapse, EmptyState } from "./ui.js";
@@ -138,6 +139,20 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
   }, [chrome]);
 
   const sidebar = useSidebarLayout();
+  const overseer = useOverseer();
+  const inbox = useInbox(activeSessionId);
+  // An agent's question that Overseer already lists isn't shown twice.
+  const listed = new Set(overseer.data?.needs.map(notificationIdOf));
+  const alerts = inbox.notifications.filter((n) => !listed.has(n.id));
+  const waiting = openNeeds(overseer.data).length;
+  const unread = overseer.data?.unread ?? 0;
+  const [overseerExpanded, setOverseerExpanded] = useState(false);
+  const [focusOverseer, setFocusOverseer] = useState(0);
+  const inboxRef = useRef<HTMLDivElement>(null);
+  const [showInbox, setShowInbox] = useState(0);
+  useEffect(() => {
+    if (showInbox > 0) inboxRef.current?.scrollIntoView({ block: "nearest" });
+  }, [showInbox]);
 
   const sessions = useSessionOverview();
   const activityById = useActivityById(sessions);
@@ -175,6 +190,28 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
             >
               <PanelLeftOpen size={16} />
             </button>
+            <RailItem
+              label={alerts.length ? `Besiege: ${alerts.length} alert${alerts.length > 1 ? "s" : ""}` : "Besiege: no alerts"}
+              count={alerts.length}
+              onClick={() => {
+                sidebar.toggle();
+                setOverseerExpanded(false);
+                setShowInbox((n) => n + 1);
+              }}
+            >
+              <img src={favicon} alt="" />
+            </RailItem>
+            <RailItem
+              label={overseer.data ? `Overseer: ${waiting} need${waiting === 1 ? "s" : ""} you, ${unread} unread` : "Overseer isn't running"}
+              count={waiting + unread}
+              off={!overseer.data}
+              onClick={() => {
+                sidebar.toggle();
+                setFocusOverseer((n) => n + 1);
+              }}
+            >
+              <Eye size={16} />
+            </RailItem>
           </div>
         )}
         <aside className="sidebar" hidden={sidebar.collapsed} style={{ flexBasis: sidebar.width }}>
@@ -209,7 +246,7 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               />
             </div>
           )}
-          <div className="sidebar-content">
+          <div className="sidebar-content" hidden={overseerExpanded && overseer.data !== null}>
             {tab === "campaigns" && (
               <CampaignsPanel
                 activeCampaignId={activeCampaignId}
@@ -229,7 +266,27 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
             )}
             {tab === "rules" && <RulesPanel />}
           </div>
-          <InboxPanel onJump={jumpToSession} titles={titles} activeSessionId={activeSessionId} />
+          {(alerts.length > 0 || !overseer.data) && (
+            <InboxPanel
+              ref={inboxRef}
+              title={overseer.data ? "Besiege alerts" : "Inbox"}
+              notifications={alerts}
+              onAck={inbox.ack}
+              onJump={jumpToSession}
+              titles={titles}
+              hint={overseer.data ? null : overseer.error}
+            />
+          )}
+          {overseer.data && (
+            <OverseerPanel
+              overseer={overseer}
+              visible={!sidebar.collapsed}
+              expanded={overseerExpanded}
+              onToggleExpanded={() => setOverseerExpanded((e) => !e)}
+              focusSignal={focusOverseer}
+              onJump={jumpToSession}
+            />
+          )}
           <div className="sidebar-footer">
             <StatusPanel />
           </div>
@@ -262,6 +319,27 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
         </main>
       </div>
     </div>
+  );
+}
+
+function RailItem({
+  label,
+  count,
+  off,
+  onClick,
+  children,
+}: {
+  label: string;
+  count: number;
+  off?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button className={`sidebar-rail-item ${off ? "off" : ""}`} aria-label={label} title={label} onClick={onClick}>
+      {children}
+      {count > 0 && <span className="rail-badge">{count > 99 ? "99+" : count}</span>}
+    </button>
   );
 }
 
@@ -1900,20 +1978,10 @@ function RulesPanel() {
 // short enough that it doesn't feel like it's ignoring you.
 const AUTO_ACK_DWELL_MS = 2000;
 
-// Always visible below whichever sidebar tab is active — not a tab itself,
-// so it can't be navigated away from and forgotten about.
-function InboxPanel({
-  onJump,
-  titles,
-  activeSessionId,
-}: {
-  onJump: (campaignId: number, terminalId: number) => void;
-  titles: Record<number, string>;
-  // The terminal session id of whichever pane is currently focused, if any
-  // — used to auto-ack a notification once its session has had the
-  // operator's attention for AUTO_ACK_DWELL_MS.
-  activeSessionId: number | null;
-}) {
+// `activeSessionId` is the terminal session of whichever pane is currently
+// focused, if any — used to auto-ack a notification once its session has had
+// the operator's attention for AUTO_ACK_DWELL_MS.
+function useInbox(activeSessionId: number | null) {
   const [notifications, setNotifications] = useState<Notification[]>([]);
 
   useEffect(() => {
@@ -1953,9 +2021,34 @@ function InboxPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoAckId]);
 
+  return { notifications, ack };
+}
+
+// Always visible below whichever sidebar tab is active — not a tab itself,
+// so it can't be navigated away from and forgotten about. With Overseer
+// running it only holds what Overseer doesn't list.
+function InboxPanel({
+  ref,
+  title,
+  notifications,
+  onAck,
+  onJump,
+  titles,
+  hint,
+}: {
+  ref: React.Ref<HTMLDivElement>;
+  title: string;
+  notifications: Notification[];
+  onAck: (id: number) => void;
+  onJump: (campaignId: number, terminalId: number) => void;
+  titles: Record<number, string>;
+  hint: string | null;
+}) {
+  const sessions = useSessionLookup(notifications.map((n) => n.sessionId));
   return (
-    <div className="inbox-section">
-      <h2>Inbox</h2>
+    <div className="inbox-section" ref={ref}>
+      <h2>{title}</h2>
+      {hint && <p className="empty-hint">{hint}.</p>}
       {notifications.length === 0 ? (
         <p className="empty-hint">Nothing waiting on you.</p>
       ) : (
@@ -1966,7 +2059,7 @@ function InboxPanel({
               notification={n}
               session={sessions[n.sessionId]}
               titles={titles}
-              onAck={ack}
+              onAck={onAck}
               onJump={onJump}
             />
           ))}
