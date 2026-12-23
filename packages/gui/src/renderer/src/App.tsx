@@ -3,6 +3,7 @@ import {
   Archive,
   ArchiveRestore,
   BadgeCheck,
+  ChevronLeft,
   ChevronRight,
   CircleCheck,
   CircleDashed,
@@ -164,7 +165,9 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
     <div className="app-frame">
       <TitleBar
         chrome={chrome}
-        campaignName={campaigns.find((c) => c.id === activeCampaignId)?.name ?? null}
+        campaigns={campaigns}
+        activeCampaignId={activeCampaignId}
+        onSelectCampaign={setActiveCampaignId}
         sessions={sessions}
         onOpenPalette={togglePalette}
         onJump={jumpToSession}
@@ -436,14 +439,18 @@ const PALETTE_KEY = navigator.userAgent.includes("Mac") ? "⌘K" : "Ctrl K";
 
 function TitleBar({
   chrome,
-  campaignName,
+  campaigns,
+  activeCampaignId,
+  onSelectCampaign,
   sessions,
   onOpenPalette,
   onJump,
 }: {
   // False in a browser, which supplies its own window controls.
   chrome: boolean;
-  campaignName: string | null;
+  campaigns: Campaign[];
+  activeCampaignId: number | null;
+  onSelectCampaign: (id: number) => void;
   sessions: SessionOverview[];
   onOpenPalette: () => void;
   onJump: (campaignId: number, terminalId: number) => void;
@@ -453,7 +460,7 @@ function TitleBar({
 
   return (
     <div className="title-bar">
-      <span className="title-bar-label">{campaignName ?? "Besiege"}</span>
+      <CampaignStepper campaigns={campaigns} selectedId={activeCampaignId} onSelect={onSelectCampaign} />
       <button className="title-bar-search" title="Command palette (Ctrl/Cmd+Shift+P)" onClick={onOpenPalette}>
         <Search size={13} />
         <span>Jump to…</span>
@@ -476,6 +483,46 @@ function TitleBar({
         )}
         {chrome && <WindowControls />}
       </div>
+    </div>
+  );
+}
+
+function CampaignStepper({
+  campaigns,
+  selectedId,
+  onSelect,
+}: {
+  campaigns: Campaign[];
+  selectedId: number | null;
+  onSelect: (id: number) => void;
+}) {
+  const index = campaigns.findIndex((c) => c.id === selectedId);
+  const name = campaigns[index]?.name ?? "Besiege";
+  if (campaigns.length < 2) return <span className="title-bar-label">{name}</span>;
+
+  // A jump can land on a campaign that isn't listed (archived); step in from the ends.
+  const previous = campaigns.at(index === -1 ? -1 : index - 1)!;
+  const next = campaigns[(index + 1) % campaigns.length];
+
+  return (
+    <div className="campaign-stepper" role="group" aria-label="Switch campaign">
+      <button
+        aria-label={`Previous campaign: ${previous.name}`}
+        title={`Previous: ${previous.name}`}
+        onClick={() => onSelect(previous.id)}
+      >
+        <ChevronLeft size={14} />
+      </button>
+      <span className="title-bar-label" title={name} aria-live="polite">
+        {name}
+      </span>
+      <button
+        aria-label={`Next campaign: ${next.name}`}
+        title={`Next: ${next.name}`}
+        onClick={() => onSelect(next.id)}
+      >
+        <ChevronRight size={14} />
+      </button>
     </div>
   );
 }
