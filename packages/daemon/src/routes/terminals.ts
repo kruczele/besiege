@@ -257,12 +257,17 @@ export function registerTerminalRoutes(app: FastifyInstance, db: Database.Databa
   // sweep uses the absence of this to detect the opposite. Best-effort: a
   // session already gone (e.g. exited before the hook fired) is a no-op,
   // not an error, and the hook script ignores this route's response either way.
-  app.post<{ Params: { agentSessionId: string } }>(
+  // agy's hook also sends the conversation it is running in, which can change
+  // mid-session, so the latest one is what a resume should continue.
+  app.post<{ Params: { agentSessionId: string }; Body: { conversationId?: string } | null }>(
     "/terminal-sessions/by-agent-session/:agentSessionId/hook-confirm",
     async (req, reply) => {
       const result = db
-        .prepare("UPDATE terminal_sessions SET hook_confirmed_at = ? WHERE agent_session_id = ?")
-        .run(new Date().toISOString(), req.params.agentSessionId);
+        .prepare(
+          `UPDATE terminal_sessions SET hook_confirmed_at = ?, resume_session_id = COALESCE(?, resume_session_id)
+           WHERE agent_session_id = ?`,
+        )
+        .run(new Date().toISOString(), req.body?.conversationId ?? null, req.params.agentSessionId);
       if (result.changes === 0) {
         reply.code(404);
         return { error: "not found" };

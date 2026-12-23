@@ -211,31 +211,49 @@ function findRolloutSessionId(rootDir: string, cwd: string, since: number): stri
   return newest?.id;
 }
 
-// For adapters with sessionIdFromWorkspaceCache set (agy): the CLI mints
-// its own conversation id and only surfaces it, undocumented, via a
-// workspace-path-keyed cache file it writes shortly after an interactive
-// session starts in that cwd. Poll for a *change* from whatever was there
-// before spawn (not just presence — a stale entry from an earlier, unrelated
-// session in the same dir would otherwise be misattributed to this one) and
-// report it once found. Give up silently after a timeout, and bail early if
-// the session has already exited — this is strictly best-effort, resume just
-// isn't offered if it never lands.
-function discoverSessionId(
+function reportResumeId(session: LiveExec, resumeSessionId: string): void {
+  session.record.resumeSessionId = resumeSessionId;
+  emit({ type: "resume-id", execId: session.record.execId, resumeSessionId });
+}
+
+// For adapters with sessionIdFromWorkspaceCache set (agy): the CLI mints its
+// conversation id on the first prompt, however long after launch that is, and
+// writes it to a cache file keyed by cwd. So this polls for as long as the
+// session lives. Until someone types here, a changed entry belongs to another
+// session in the same directory and only moves the baseline. Two sessions
+// prompted at once can still be confused; agy's hook, which knows its own
+// conversation, corrects that (see the hook-confirm route).
+function discoverFromWorkspaceCache(
   execId: string,
   read: () => string | undefined,
-  previousValue: string | undefined,
+  baseline: string | undefined,
+  launchedWithPrompt: boolean,
 ): void {
+  const poll = () => {
+    const session = live.get(execId);
+    if (!session) return;
+    const current = read();
+    if (!launchedWithPrompt && session.record.lastInputAt === null) {
+      baseline = current;
+    } else if (current && current !== baseline) {
+      reportResumeId(session, current);
+      return;
+    }
+    setTimeout(poll, 1000);
+  };
+  setTimeout(poll, 1000);
+}
+
+// For adapters with sessionIdFromRolloutDir set (codex). Best-effort: gives up
+// after a timeout, and resume then isn't possible.
+function discoverFromRolloutDir(execId: string, read: () => string | undefined): void {
   const deadline = Date.now() + 20_000;
   const poll = () => {
     const session = live.get(execId);
-    if (!session) return; // session already exited
+    if (!session) return;
     const current = read();
-    if (current && current !== previousValue) {
-      session.record.resumeSessionId = current;
-      emit({ type: "resume-id", execId, resumeSessionId: current });
-      return;
-    }
-    if (Date.now() < deadline) setTimeout(poll, 1000);
+    if (current) reportResumeId(session, current);
+    else if (Date.now() < deadline) setTimeout(poll, 1000);
   };
   setTimeout(poll, 1000);
 }
@@ -420,11 +438,16 @@ export function launch(spec: LaunchSpec): ExecRecord {
 
   if (!spec.resume && adapter?.sessionIdFromWorkspaceCache) {
     const cachePath = adapter.sessionIdFromWorkspaceCache;
-    discoverSessionId(record.execId, () => readWorkspaceCacheEntry(cachePath, cwd), workspaceCacheEntryBefore);
+    discoverFromWorkspaceCache(
+      record.execId,
+      () => readWorkspaceCacheEntry(cachePath, cwd),
+      workspaceCacheEntryBefore,
+      startsOnTask,
+    );
   } else if (!spec.resume && adapter?.sessionIdFromRolloutDir) {
     const rolloutDir = adapter.sessionIdFromRolloutDir;
     const launchedAt = record.startedAt - 1000;
-    discoverSessionId(record.execId, () => findRolloutSessionId(rolloutDir, cwd, launchedAt), undefined);
+    discoverFromRolloutDir(record.execId, () => findRolloutSessionId(rolloutDir, cwd, launchedAt));
   }
 
   proc.onData((chunk) => {

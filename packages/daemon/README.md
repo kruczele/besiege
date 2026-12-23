@@ -332,7 +332,8 @@ logs a hook that fails to start (`~/.gemini/antigravity-cli/cli.log`):
   `PreInvocation` fires before every model call, so the hook reads
   `transcriptPath` and injects only when the current rules are not already
   there. Rules are injected again after agy compacts the conversation (a
-  `CHECKPOINT` step) or when the matching rules change.
+  `CHECKPOINT` step) or when the matching rules change. It also reports the
+  session's conversation id, which is what Besiege resumes.
 - `agy-stop.js` — agy's closest analog to `notification.js`. agy's `Stop`
   event has no confirmed "genuinely idle vs. mid-turn" discriminator (a
   `fullyIdle`-style field some third-party docs claimed does not appear
@@ -344,8 +345,10 @@ Besiege's own MCP server and the `--conversation`-based resume are handled
 separately — see `agents.default.yaml`'s `mcpRegisterCommand` (a one-time
 `agy mcp add` rather than a per-launch flag) and
 `sessionIdFromWorkspaceCache` (agy has no way to pre-assign a conversation
-id, so Besiege discovers it after launch from agy's own
-`~/.gemini/antigravity-cli/cache/last_conversations.json`).
+id and creates the conversation only on the first prompt, so without the hook
+Besiege discovers it from agy's own
+`~/.gemini/antigravity-cli/cache/last_conversations.json`). A session that was
+never prompted has no conversation to resume.
 
 Codex follows the same pattern: `codex mcp add` for the MCP server, and
 `sessionIdFromRolloutDir` to learn the conversation id from the
