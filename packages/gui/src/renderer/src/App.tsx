@@ -1128,6 +1128,7 @@ function CampaignsPanel({
   const [editingIcon, setEditingIcon] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const handleCreated = (c: Campaign) => {
     setShowNewForm(false);
@@ -1135,6 +1136,7 @@ function CampaignsPanel({
   };
 
   useEffect(() => {
+    setDeleteError(null);
     if (selectedId === null) return;
     let cancelled = false;
 
@@ -1217,9 +1219,13 @@ function CampaignsPanel({
       return;
     }
     setDeleting(true);
+    setDeleteError(null);
     const res = await window.api.deleteCampaign(selectedCampaign.id);
     setDeleting(false);
-    if (!res.ok) return;
+    if (!res.ok) {
+      setDeleteError(res.error);
+      return;
+    }
     reloadCampaigns();
   };
 
@@ -1276,6 +1282,7 @@ function CampaignsPanel({
           {showNewForm ? <X size={15} /> : <Plus size={15} />}
         </button>
       </div>
+      {deleteError && <p className="status status-down">Couldn't delete campaign: {deleteError}</p>}
       {editingIcon && selectedCampaign && (
         <CampaignIconForm
           key={selectedCampaign.id}
