@@ -161,6 +161,38 @@ kbd {
   letter-spacing: 0.01em;
 }
 
+.campaign-stepper {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  margin-left: -0.4rem;
+}
+
+/* Fixed width, so the arrows stay under the pointer as names change. */
+.campaign-stepper .title-bar-label {
+  flex: 0 1 11rem;
+  min-width: 0;
+  text-align: center;
+}
+
+.campaign-stepper button {
+  flex: 0 0 auto;
+  display: flex;
+  padding: 0.25rem;
+  background: none;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.campaign-stepper button:hover {
+  background: var(--surface-active);
+  color: var(--text);
+}
+
 .title-bar-search {
   display: flex;
   align-items: center;
