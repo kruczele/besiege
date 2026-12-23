@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type Database from "better-sqlite3";
 import type { syncPr, syncCampaign } from "../github.js";
-import { fetchPrNodeId, getGitHubToken } from "../github.js";
+import { fetchPrNodeId } from "../github.js";
 
 interface PrRow {
   id: number;
@@ -239,28 +239,25 @@ export function registerPrRoutes(
     // usually already knows it (it pushed the branch) and passed it above,
     // in which case the COALESCE below is a no-op.
     if (row.github_pr_number && !row.github_node_id) {
-      const token = getGitHubToken();
-      if (token) {
-        const repoRow = db
-          .prepare("SELECT github_full_name FROM campaign_repos WHERE id = ?")
-          .get(row.repo_id) as { github_full_name: string } | undefined;
-        if (repoRow) {
-          try {
-            const resolved = await fetchPrNodeId(repoRow.github_full_name, row.github_pr_number, token);
-            if (resolved) {
-              db.prepare("UPDATE prs SET github_node_id = ?, branch_name = COALESCE(branch_name, ?) WHERE id = ?").run(
-                resolved.nodeId,
-                resolved.branchName,
-                row.id,
-              );
-              row = db.prepare("SELECT * FROM prs WHERE id = ?").get(row.id) as PrRow;
-              if (syncPrFn) await syncPrFn(db, row.id);
-              row = db.prepare("SELECT * FROM prs WHERE id = ?").get(row.id) as PrRow;
-            }
-          } catch {
-            // Best-effort — GitHub unreachable/rate-limited; next registration
-            // or manual /prs/:id/sync call will retry.
+      const repoRow = db
+        .prepare("SELECT github_full_name FROM campaign_repos WHERE id = ?")
+        .get(row.repo_id) as { github_full_name: string } | undefined;
+      if (repoRow) {
+        try {
+          const resolved = await fetchPrNodeId(repoRow.github_full_name, row.github_pr_number);
+          if (resolved) {
+            db.prepare("UPDATE prs SET github_node_id = ?, branch_name = COALESCE(branch_name, ?) WHERE id = ?").run(
+              resolved.nodeId,
+              resolved.branchName,
+              row.id,
+            );
+            row = db.prepare("SELECT * FROM prs WHERE id = ?").get(row.id) as PrRow;
+            if (syncPrFn) await syncPrFn(db, row.id);
+            row = db.prepare("SELECT * FROM prs WHERE id = ?").get(row.id) as PrRow;
           }
+        } catch {
+          // Best-effort — GitHub unreachable/rate-limited; next registration
+          // or manual /prs/:id/sync call will retry.
         }
       }
     }
