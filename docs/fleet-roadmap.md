@@ -34,22 +34,15 @@ See the "Fleet" section of [`packages/daemon/README.md`](../packages/daemon/READ
 
 Roughly in priority order.
 
-### 1. Phone / web access to the control plane
+### 1. Phone access
 
-The web UI (`packages/gui/src/web`) binds `127.0.0.1` and has no auth, so
-it can't be used from a phone yet.
+The web UI has a phone layout and is reachable through `tailscale serve`
+(see "From a phone" in the [README](../README.md#from-a-phone)). Missing:
 
-- Authenticate the web server before it is exposed to anything. Options:
-  the control plane's token typed in once and kept in a cookie, or
-  Tailscale identity headers via `tailscale serve`. Same reasoning as the
-  daemon's TCP listener: the tailnet boundary alone isn't enough, because
-  this executes arbitrary commands.
-- `BESIEGE_WEB_HOST` to bind the tailnet IP, documented together with
-  `tailscale serve` for HTTPS.
-- A mobile layout: inbox first, a session list, and one terminal at a time.
-- A plain prompt box that sends text plus Enter to the PTY, since typing
-  into a full agent TUI on a phone keyboard is painful.
-- Approve/deny buttons for agents blocked on permission prompts.
+- Push notifications when an agent needs you and the app is closed.
+- Starting a session from the phone.
+- Approve/deny buttons for agents blocked on permission prompts. Today you
+  answer with the number, arrow and Enter keys.
 
 ### 2. Several viewers on one session
 

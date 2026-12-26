@@ -22,30 +22,54 @@ interface StreamHandlers {
 interface StreamEntry {
   ws: WebSocket;
   handlers: StreamHandlers;
-  // A resize requested (by TerminalView's ResizeObserver, which fires as
-  // soon as the pane mounts) before the socket finishes its handshake would
-  // otherwise be silently dropped — unlike the Electron build's ws+unix
-  // connection to the daemon, this one is a real loopback TCP handshake
-  // through the web server's proxy, slow enough to lose that first resize
-  // most of the time. Stashed here and flushed once the socket opens.
-  pendingResize?: { cols: number; rows: number };
+  // Sent whenever the socket opens: a pane asks for its size before the first
+  // handshake finishes, and a reconnected stream has to be told again.
+  size?: { cols: number; rows: number };
+  // The session itself is over, as opposed to the connection to it.
+  ended: boolean;
+  retries: number;
+  retryTimer?: ReturnType<typeof setTimeout>;
 }
 
 const streams = new Map<number, StreamEntry>();
+const connectionListeners = new Set<() => void>();
+
+export function onConnectionChange(listener: () => void): () => void {
+  connectionListeners.add(listener);
+  return () => connectionListeners.delete(listener);
+}
+
+export const isStreamOpen = (id: number) => streams.get(id)?.ws.readyState === WebSocket.OPEN;
+
+const notifyConnection = () => connectionListeners.forEach((listener) => listener());
+
+const RESET_TERMINAL = "\x1bc";
+const MAX_RETRY_MS = 10_000;
 
 function openStream(id: number): void {
   if (streams.has(id)) return;
-  const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(`${proto}//${location.host}/api/terminals/${id}/stream`);
-  const handlers: StreamHandlers = { onData: new Set(), onExit: new Set() };
-  const entry: StreamEntry = { ws, handlers };
+  const entry: StreamEntry = {
+    ws: connect(id),
+    handlers: { onData: new Set(), onExit: new Set() },
+    ended: false,
+    retries: 0,
+  };
   streams.set(id, entry);
+  listen(id, entry, false);
+}
+
+function connect(id: number): WebSocket {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  return new WebSocket(`${proto}//${location.host}/api/terminals/${id}/stream`);
+}
+
+function listen(id: number, entry: StreamEntry, reconnected: boolean): void {
+  const { ws, handlers } = entry;
+  let replaying = reconnected;
 
   ws.onopen = () => {
-    if (entry.pendingResize) {
-      ws.send(JSON.stringify({ type: "resize", ...entry.pendingResize }));
-      entry.pendingResize = undefined;
-    }
+    if (entry.size) ws.send(JSON.stringify({ type: "resize", ...entry.size }));
+    notifyConnection();
   };
 
   ws.onmessage = (event) => {
@@ -58,12 +82,53 @@ function openStream(id: number): void {
     if (typeof msg !== "object" || msg === null || !("type" in msg)) return;
     const m = msg as { type: string; data?: string; exitCode?: number | null };
     if (m.type === "output" && typeof m.data === "string") {
-      for (const cb of handlers.onData) cb(m.data);
+      entry.retries = 0;
+      // The daemon replays its whole buffer to a new connection.
+      const data = replaying ? RESET_TERMINAL + m.data : m.data;
+      replaying = false;
+      for (const cb of handlers.onData) cb(data);
     } else if (m.type === "exit") {
+      entry.ended = true;
       for (const cb of handlers.onExit) cb(m.exitCode ?? null);
+    } else if (m.type === "error") {
+      entry.ended = true;
     }
   };
+
+  ws.onclose = () => {
+    if (streams.get(id) !== entry || entry.ws !== ws) return;
+    notifyConnection();
+    if (entry.ended) return;
+    const delay = Math.min(1000 * 2 ** entry.retries++, MAX_RETRY_MS);
+    entry.retryTimer = setTimeout(() => reconnect(id, entry), delay);
+  };
 }
+
+function reconnect(id: number, entry: StreamEntry): void {
+  clearTimeout(entry.retryTimer);
+  const stale = entry.ws;
+  entry.ws = connect(id);
+  stale.close();
+  listen(id, entry, true);
+  notifyConnection();
+}
+
+// A phone that slept or changed networks can hold a socket that still claims to
+// be open, so after a long absence every stream is replaced.
+const LONG_ABSENCE_MS = 20_000;
+let hiddenAt: number | null = null;
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    hiddenAt = Date.now();
+    return;
+  }
+  const isLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const wasAway = !isLocal && hiddenAt !== null && Date.now() - hiddenAt > LONG_ABSENCE_MS;
+  for (const [id, entry] of streams) {
+    if (!entry.ended && (wasAway || entry.ws.readyState === WebSocket.CLOSED)) reconnect(id, entry);
+  }
+});
 
 export const webApi: Api = {
   getDaemonHealth: () => wrap(daemon.fetchDaemonHealth),
@@ -136,8 +201,9 @@ export const webApi: Api = {
   closeTerminalStream: async (id) => {
     const entry = streams.get(id);
     if (!entry) return;
-    entry.ws.close();
     streams.delete(id);
+    clearTimeout(entry.retryTimer);
+    entry.ws.close();
   },
   writeTerminal: async (id, data) => {
     const ws = streams.get(id)?.ws;
@@ -146,11 +212,8 @@ export const webApi: Api = {
   resizeTerminal: async (id, cols, rows) => {
     const entry = streams.get(id);
     if (!entry) return;
-    if (entry.ws.readyState === WebSocket.OPEN) {
-      entry.ws.send(JSON.stringify({ type: "resize", cols, rows }));
-    } else {
-      entry.pendingResize = { cols, rows };
-    }
+    entry.size = { cols, rows };
+    if (entry.ws.readyState === WebSocket.OPEN) entry.ws.send(JSON.stringify({ type: "resize", cols, rows }));
   },
 
   // Electron's shell.openExternal has no browser equivalent — window.open

@@ -1,0 +1,157 @@
+.m-app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  background: var(--bg);
+  overscroll-behavior: none;
+}
+
+.m-banner {
+  margin: 0;
+  padding: 0.6rem 1rem;
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  font-size: var(--text-md);
+}
+
+.m-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0.75rem;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.m-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: 0.6rem;
+  padding: 0.8rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.m-card.waiting {
+  border-color: var(--warning);
+}
+
+.m-card-title {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.m-card-title strong,
+.m-header-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.m-card time,
+.m-card-meta,
+.m-header-status {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.m-card-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.m-session {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.m-header {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding-right: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.m-header a {
+  display: flex;
+  padding: 0.8rem;
+  color: var(--text);
+}
+
+.m-terminal {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  touch-action: none;
+}
+
+.m-terminal .terminal-viewport {
+  min-width: 0;
+  padding: 0.25rem;
+}
+
+.m-keys {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0.3rem;
+  padding: 0.4rem 0.5rem 0;
+}
+
+.m-keys button {
+  min-height: 2.5rem;
+  padding: 0;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-size: var(--text-md);
+  touch-action: manipulation;
+}
+
+.m-prompt {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.4rem;
+  padding: 0.4rem 0.5rem calc(0.5rem + env(safe-area-inset-bottom));
+}
+
+.m-prompt textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 8rem;
+  padding: 0.65rem 0.75rem;
+  field-sizing: content;
+  resize: none;
+  background: var(--bg-deep);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font: inherit;
+  /* Below 16px, focusing the field zooms the page. */
+  font-size: 1rem;
+}
+
+.m-prompt button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  background: var(--accent);
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--on-accent);
+}

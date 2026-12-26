@@ -213,7 +213,9 @@ function disposeCachedTerminal(id: number) {
   terminalCache.delete(id);
 }
 
-function TerminalView({ id, onTitle }: { id: number; onTitle: (title: string) => void }) {
+export const liveTerminal = (id: number): Terminal | undefined => terminalCache.get(id)?.term;
+
+export function TerminalView({ id, onTitle }: { id: number; onTitle: (title: string) => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const onTitleRef = useRef(onTitle);
   onTitleRef.current = onTitle;
@@ -241,8 +243,14 @@ function TerminalView({ id, onTitle }: { id: number; onTitle: (title: string) =>
     });
     resizeObserver.observe(container);
 
+    // The PTY has one size, set by whichever viewer resized last. Coming back
+    // to a pane takes it back from, say, a phone that opened the same session.
+    const reclaimSize = () => window.api.resizeTerminal(id, mounted.term.cols, mounted.term.rows);
+    mounted.host.addEventListener("focusin", reclaimSize);
+
     return () => {
       resizeObserver.disconnect();
+      mounted.host.removeEventListener("focusin", reclaimSize);
       // A pane closed via handleClosePane has already been torn down.
       if (terminalCache.get(id) === mounted) parkTerminal(id, mounted);
     };
@@ -435,7 +443,7 @@ function PaneLauncher({
 // Short relative-age string ("3s", "5m", "2h 4m") — a local duplicate of
 // App.tsx's elapsed(), kept separate rather than imported since App.tsx
 // already imports this module (importing back would be circular).
-function relativeTime(iso: string): string {
+export function relativeTime(iso: string): string {
   const ms = Date.now() - new Date(iso).getTime();
   const s = Math.floor(ms / 1000);
   if (s < 60) return `${s}s`;

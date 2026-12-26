@@ -11,6 +11,7 @@
     "dev:webserver": "tsx watch src/web/server/index.ts",
     "build:webclient": "vite build --config vite.web.config.ts",
     "build:webserver": "tsc -p tsconfig.webserver.json",
+    "test": "node --import tsx --test test/*.test.ts",
     "start:web": "node out/web-server/index.js"
   },
   "dependencies": {

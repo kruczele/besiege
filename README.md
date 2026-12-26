@@ -101,7 +101,7 @@ Besiege's fleet was designed around Tailscale from the start, and is tightly cou
 - **The tailnet is the trust boundary.** The daemon executes arbitrary commands, so its TCP listener must never be bound beyond the tailnet (no `0.0.0.0`, no port-forwarding). A bearer token is generated on first run and required between daemons, but it is defense in depth on top of the tailnet, not a substitute for it.
 - **Host naming follows Tailscale.** Host ids default to the lowercased machine name, matching how Tailscale names devices.
 - **Encryption is Tailscale's.** Service tunnels are plain TCP between daemons and rely on WireGuard for confidentiality.
-- **What it does not do:** Besiege doesn't call the Tailscale API or CLI, so there's nothing to authenticate against. Any private network with stable, mutually reachable addresses should technically work, but only a tailnet is what it's built, tested and secured around. Phone access is planned on `tailscale serve` with identity headers (see the [roadmap](docs/fleet-roadmap.md#1-phone--web-access-to-the-control-plane)).
+- **What it does not do:** Besiege doesn't call the Tailscale API or CLI, so there's nothing to authenticate against. Any private network with stable, mutually reachable addresses should technically work, but only a tailnet is what it's built, tested and secured around. [Phone access](#from-a-phone) relies on `tailscale serve` for HTTPS and for telling Besiege who is connecting.
 
 Running a single machine needs no Tailscale at all.
 
@@ -175,7 +175,29 @@ pnpm dev:webclient   # builds the browser bundle, rebuilds on change
 pnpm dev:webserver   # serves it + proxies to the daemon, on http://127.0.0.1:4571
 ```
 
-The web server binds to `127.0.0.1` only and has **no authentication** — it grants shell/agent command execution to whoever can reach it, so it must never be exposed beyond localhost (e.g. don't port-forward it, don't bind it to `0.0.0.0`).
+The web server grants shell/agent command execution to whoever can use it. It binds to `127.0.0.1` only and trusts anything running on this machine, so don't port-forward it. The one supported way to reach it from elsewhere is `tailscale serve`, below.
+
+### From a phone
+
+The web UI has a phone layout: every session with the ones waiting for you first, then one terminal at a time with a prompt box and the keys a phone keyboard lacks.
+
+1. On the machine that will serve it (any machine in the fleet works; the always-on control plane is the best choice), start the web UI with the Tailscale logins allowed to use it, comma-separated:
+
+   ```bash
+   BESIEGE_WEB_ALLOWED_USERS=you@example.com pnpm web
+   ```
+
+2. On the same machine, put `tailscale serve` in front of it. This persists across reboots; `pnpm web` doesn't. HTTPS certificates must be enabled for the tailnet.
+
+   ```bash
+   sudo tailscale serve --bg 4571
+   ```
+
+3. On the phone, connect Tailscale and open the `https://<machine>.<tailnet>.ts.net` address that command printed. In Chrome, "Add to Home screen" installs it as an app.
+
+Requests through the proxy are refused unless Tailscale identifies them as one of those logins; with the variable unset, all of them are. Tagged devices have no login and are refused too. Never use `tailscale funnel`, which publishes to the internet.
+
+A session has one terminal size, so opening it on the phone reflows it on the desktop as well. Clicking back into the desktop pane restores it.
 
 ### Native Windows app, daemon in WSL2
 
@@ -212,7 +234,7 @@ This is a working daemon + GUI, actively evolving — not a finished product. So
 - **TUI (`packages/tui`) is an early-stage spike**, not at "full functional parity" with the GUI the spec calls for, and not wired into the root `pnpm dev`/`pnpm dev:*` scripts. Its own code notes that PTY pane full-screen rendering hasn't actually been verified against a live terminal yet.
 - **Antigravity (`agy`) hook support was reverse-engineered** from the installed binary, not an official schema — treat it as a first pass likely to need correction, not a confirmed contract. Details and specific unknowns in [`packages/daemon/README.md`](packages/daemon/README.md#wiring-antigravity-agy-hooks).
 - **GUI/TUI update model is still undecided** — push from the daemon vs. each client polling on an interval. Currently polling; not settled as the long-term answer.
-- **Fleet is early.** No phone access yet (the web UI is localhost-only and unauthenticated), no moving a session between hosts, and attaching one session from two machines at once is rough (the terminal size flips between them). The ordered list is in [`docs/fleet-roadmap.md`](docs/fleet-roadmap.md).
+- **Fleet is early.** No push notifications on a phone yet, no moving a session between hosts, and attaching one session from two machines at once is rough (the terminal size flips between them). The ordered list is in [`docs/fleet-roadmap.md`](docs/fleet-roadmap.md).
 
 If something looks unfinished, check [`docs/besiege-spec.md`](docs/besiege-spec.md)'s "Open questions" section first — several of these are known and deliberate, not oversights.
 
