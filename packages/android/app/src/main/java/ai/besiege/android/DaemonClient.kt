@@ -51,8 +51,11 @@ fun List<Session>.sortedByUrgency(): List<Session> = sortedWith(
 @Serializable
 data class Credentials(val baseUrl: String, val token: String)
 
+/** The daemon was reached and said no. */
+open class RefusedException(message: String) : IOException(message)
+
 /** The token is unknown to the daemon: this phone was revoked. */
-class RevokedException : IOException("This phone is no longer paired")
+class RevokedException : RefusedException("This phone is no longer paired")
 
 val daemonJson = Json { ignoreUnknownKeys = true }
 
@@ -75,7 +78,7 @@ private suspend fun execute(request: Request): String = withContext(Dispatchers.
             val reason = runCatching {
                 daemonJson.parseToJsonElement(body).jsonObject["error"]?.jsonPrimitive?.content
             }.getOrNull()
-            throw IOException(reason ?: "Besiege answered ${response.code}")
+            throw RefusedException(reason ?: "Besiege answered ${response.code}")
         }
         body
     }

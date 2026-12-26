@@ -82,6 +82,13 @@ class TerminalStream(private val client: DaemonClient, private val sessionId: In
 
     private val retry = Runnable { start() }
 
+    /** Has the daemon send everything again, for a display that lost it. */
+    fun replay() {
+        if (socket == null) return
+        stop()
+        start()
+    }
+
     fun stop() {
         main.removeCallbacks(retry)
         socket?.close(1000, null)

@@ -84,6 +84,9 @@ The control plane presents its own token when calling a host. Never bind
 The daemon executes arbitrary commands, and the token is defense in depth
 on top of the Tailscale boundary, not a substitute for it.
 
+Phones don't get either token. Each is [paired](../android/README.md) from the
+Fleet tab and holds its own, limited to the routes listed in `src/devices.ts`.
+
 ### `fleet.yaml`
 
 Lives at `$BESIEGE_STATE_DIR/fleet.yaml` on the control plane (override

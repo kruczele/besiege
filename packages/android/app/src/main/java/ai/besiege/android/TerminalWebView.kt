@@ -4,14 +4,19 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.webkit.WebViewAssetLoader
 import kotlinx.serialization.json.JsonPrimitive
 
+private const val MAX_CRASHES = 3
 private const val PAGE = "https://${WebViewAssetLoader.DEFAULT_DOMAIN}/assets/terminal/index.html"
 
 /**
@@ -23,12 +28,19 @@ class TerminalWebView(
     context: Context,
     private val onInput: (String) -> Unit,
     private val onResize: (cols: Int, rows: Int) -> Unit,
+    private val onLost: () -> Unit,
 ) : FrameLayout(context) {
-    private val web = WebView(context)
-    private var ready = false
+    private var web = createPage()
+    var ready by mutableStateOf(false)
+        private set
+    private var crashes = 0
     private val pending = mutableListOf<String>()
 
-    init {
+    var failed by mutableStateOf(false)
+        private set
+
+    private fun createPage(): WebView {
+        val web = WebView(context)
         val assets = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
             .build()
@@ -37,12 +49,29 @@ class TerminalWebView(
                 assets.shouldInterceptRequest(request.url) ?: WebResourceResponse(null, null, null)
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
+
+            // Android reclaims renderers of apps in the background. Left
+            // unhandled, that kills the whole app.
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                destroy()
+                ready = false
+                pending.clear()
+                if (detail.didCrash() && ++crashes >= MAX_CRASHES) {
+                    failed = true
+                } else {
+                    this@TerminalWebView.web = createPage()
+                    onLost()
+                }
+                return true
+            }
         }
         web.settings.javaScriptEnabled = true
         web.setBackgroundColor(context.getColor(R.color.charcoal))
-        web.addJavascriptInterface(Bridge(), "besiege")
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        web.addJavascriptInterface(Bridge(web), "besiege")
         web.loadUrl(PAGE)
         addView(web, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        return web
     }
 
     fun write(data: String, fresh: Boolean) = call("write", JsonPrimitive(data), JsonPrimitive(fresh))
@@ -63,10 +92,10 @@ class TerminalWebView(
     }
 
     // Called on a WebView thread.
-    private inner class Bridge {
+    private inner class Bridge(private val page: WebView) {
         @JavascriptInterface
         fun ready() {
-            post {
+            fromPage {
                 ready = true
                 for (script in pending) web.evaluateJavascript(script, null)
                 pending.clear()
@@ -75,12 +104,16 @@ class TerminalWebView(
 
         @JavascriptInterface
         fun input(data: String) {
-            post { onInput(data) }
+            fromPage { onInput(data) }
         }
 
         @JavascriptInterface
         fun resize(cols: Int, rows: Int) {
-            post { onResize(cols, rows) }
+            fromPage { onResize(cols, rows) }
+        }
+
+        private fun fromPage(block: () -> Unit) {
+            post { if (page === web) block() }
         }
     }
 }

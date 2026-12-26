@@ -245,7 +245,8 @@ private fun SessionScreen(model: MainViewModel, client: DaemonClient, id: Int) {
     val stream = remember(client, id) { TerminalStream(client, id) }
     val context = LocalContext.current
     val terminal = remember(stream) {
-        TerminalWebView(context, onInput = stream::input, onResize = stream::resize).also { stream.onOutput = it::write }
+        TerminalWebView(context, onInput = stream::input, onResize = stream::resize, onLost = stream::replay)
+            .also { stream.onOutput = it::write }
     }
     val scope = rememberCoroutineScope()
 
@@ -284,9 +285,17 @@ private fun SessionScreen(model: MainViewModel, client: DaemonClient, id: Int) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        AndroidView({ terminal }, Modifier.weight(1f).fillMaxWidth())
+        if (terminal.failed) {
+            Text(
+                "The terminal keeps crashing. Updating Android System WebView may help.",
+                Modifier.weight(1f).padding(16.dp),
+                color = MaterialTheme.colorScheme.error,
+            )
+        } else {
+            AndroidView({ terminal }, Modifier.weight(1f).fillMaxWidth())
+        }
         Keys(stream, terminal)
-        Prompt(enabled = stream.connected) { text ->
+        Prompt(enabled = stream.connected && terminal.ready) { text ->
             terminal.paste(text)
             scope.launch {
                 delay(ENTER_DELAY_MS)

@@ -55,8 +55,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 sessions = null
                 openSessionId = null
                 client = DaemonClient(credentials)
-            } catch (e: IOException) {
-                error = "${e.message}. Is Tailscale connected?"
+            } catch (_: RevokedException) {
+                // Pairing sends no token; a daemon that asks for one doesn't know about phones.
+                error = "Besiege on the control plane is too old to pair phones. Update it first."
+            } catch (e: RefusedException) {
+                error = "Couldn't pair: ${e.message}"
+            } catch (_: IOException) {
+                error = "Can't reach ${link.baseUrl}. Is Tailscale connected?"
             } finally {
                 pairing = false
             }
