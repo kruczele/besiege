@@ -111,6 +111,9 @@ export interface SessionOverview extends TerminalSession {
   campaignArchived: boolean;
   activity: Activity;
   lastOutputAt: string | null;
+  // The question or alert nobody has acknowledged yet.
+  notification: { id: number; message: string; kind: string; createdAt: string } | null;
+  lastReport: { summary: string; createdAt: string } | null;
 }
 
 // A hand-edited YAML config (agents.default.yaml + agents.local.yaml), not a
