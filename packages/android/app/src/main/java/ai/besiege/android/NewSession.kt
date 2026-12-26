@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -27,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -97,7 +99,10 @@ fun NewSessionScreen(model: MainViewModel, client: DaemonClient) {
                 Choice("Agent", loaded.agents.map { it.name } + SHELL, agent) { agent = it }
                 if (loaded.hosts.size > 1) Choice("Machine", listOf(AUTO) + loaded.hosts, host) { host = it }
                 if (loaded.agents.find { it.name == agent }?.yoloFlag != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.toggleable(yolo, role = Role.Switch) { yolo = it },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Column(Modifier.weight(1f)) {
                             Text("YOLO", style = MaterialTheme.typography.titleSmall)
                             Text(
@@ -106,7 +111,7 @@ fun NewSessionScreen(model: MainViewModel, client: DaemonClient) {
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
-                        Switch(yolo, { yolo = it }, Modifier.semantics { contentDescription = "YOLO" })
+                        Switch(yolo, onCheckedChange = null)
                     }
                 }
             }
