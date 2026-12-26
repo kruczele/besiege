@@ -346,7 +346,7 @@ function PaneLauncher({
   // Present when this pane's previous occupant exited but left behind a
   // resumable agent conversation (resume_flag + agent_session_id) — offers
   // continuing it instead of only falling back to a fresh shell/agent.
-  resume?: { agentName: string; onResume: () => void };
+  resume?: { agentName: string; hostId: string | null; onResume: (host: string | undefined) => void };
 }) {
   const [yolo, setYolo] = useState(false);
   const [extraArgs, setExtraArgs] = useState("");
@@ -360,8 +360,9 @@ function PaneLauncher({
       {!resume && !browsing && <EmptyState title="Ready when you are" />}
       {resume && (
         <div className="pane-launcher-resume">
-          <button className="pane-launcher-resume-btn" onClick={resume.onResume}>
+          <button className="pane-launcher-resume-btn" onClick={() => resume.onResume(chosenHost)}>
             Resume {resume.agentName}
+            {resume.hostId && ` on ${chosenHost ?? resume.hostId}`}
           </button>
           <span className="pane-launcher-resume-hint">or start something new:</span>
         </div>
@@ -668,7 +669,8 @@ function PaneView({
     taskSlug: string | undefined,
   ) => void;
   onOpenEditor: (paneId: string, editor: PaneEditor) => void;
-  onResume: (paneId: string, terminalId: number) => void;
+  // A host other than the session's own moves it there.
+  onResume: (paneId: string, session: TerminalSession, host?: string) => void;
   onSizesChange: (splitId: string, sizes: number[]) => void;
   onSizesCommit: (splitId: string, sizes: number[]) => void;
 }) {
@@ -705,6 +707,12 @@ function PaneView({
   const isExited = session?.status === "exited";
   const adapter = session?.agentAdapterName != null ? adapters.find((a) => a.name === session.agentAdapterName) : undefined;
   const canResume = isExited && adapter?.resumeFlag != null && session?.agentSessionId != null;
+  const canMove =
+    !isExited &&
+    session?.placementStatus === "placed" &&
+    session.agentSessionId != null &&
+    adapter?.conversationPaths != null &&
+    hosts.some((h) => h !== session.hostId);
   const paneStatus = session?.agentSessionId != null ? statusBySessionId[session.agentSessionId] ?? [] : [];
   const paneGalleries = galleries.filter((g) => g.sessionId === session?.agentSessionId);
   const paneClaims = session?.agentSessionId != null ? claimsBySessionId[session.agentSessionId] ?? [] : [];
@@ -731,7 +739,21 @@ function PaneView({
         <span className={`terminal-grid-pane-title ${isExited ? "exited" : ""}`}>
           {node.note ? node.note.title : node.editor ? node.editor.path.split("/").pop() : session ? titles[session.id] ?? session.label ?? `Terminal #${session.id}` : "Empty"}
         </span>
-        {session?.fleetPlaced && (
+        {session?.fleetPlaced && canMove ? (
+          <select
+            className="terminal-grid-pane-host"
+            title={`${session.placementNote ?? session.hostId}. Pick another machine to move this session to it.`}
+            aria-label="Machine this session runs on"
+            value={session.hostId}
+            onChange={(e) => onResume(node.id, session, e.target.value)}
+          >
+            {[...new Set([session.hostId, ...hosts])].map((h) => (
+              <option key={h} value={h}>
+                {h}
+              </option>
+            ))}
+          </select>
+        ) : session?.fleetPlaced && (
           <span className="terminal-grid-pane-host" title={session.placementNote ?? undefined}>
             {session.hostId}
           </span>
@@ -785,7 +807,15 @@ function PaneView({
           defaultDir={defaultDir}
           onLaunch={(...launch) => onLaunch(node.id, ...launch)}
           onOpenEditor={(editor) => onOpenEditor(node.id, editor)}
-          resume={canResume ? { agentName: adapter!.name, onResume: () => onResume(node.id, session.id) } : undefined}
+          resume={
+            canResume
+              ? {
+                  agentName: adapter!.name,
+                  hostId: session.fleetPlaced ? session.hostId : null,
+                  onResume: (host) => onResume(node.id, session, host),
+                }
+              : undefined
+          }
         />
       ) : (
         <>
@@ -1103,8 +1133,18 @@ export function TerminalsMain({
   // Manual counterpart to the daemon's boot-time auto-resume: relaunches the
   // same agent conversation (adapter/cwd/yolo/extraArgs all come from the
   // prior row server-side) from a pane whose agent process has exited.
-  const handleResume = async (paneId: string, terminalId: number) => {
+  const handleResume = async (paneId: string, session: TerminalSession, host?: string) => {
     if (!activeLayout || campaignId === null) return;
+    if (
+      host !== undefined &&
+      host !== session.hostId &&
+      !window.confirm(
+        `Move this session from ${session.hostId} to ${host}?\n\nIt stops on ${session.hostId} and its conversation ` +
+          `continues on ${host}. Files don't move: commit and push anything it still needs.`,
+      )
+    ) {
+      return;
+    }
     setError(null);
     const res = await window.api.createTerminal(
       campaignId,
@@ -1113,8 +1153,8 @@ export function TerminalsMain({
       undefined,
       undefined,
       undefined,
-      terminalId,
-      undefined,
+      session.id,
+      host,
     );
     if (!res.ok) {
       setError(res.error);

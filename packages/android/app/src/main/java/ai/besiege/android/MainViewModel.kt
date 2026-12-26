@@ -30,6 +30,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var openSessionId by mutableStateOf<Int?>(null)
 
+    var starting by mutableStateOf(false)
+
     /** Scanned or opened, waiting for the user to agree. */
     var pendingLink by mutableStateOf<PairingLink?>(null)
         private set
@@ -54,6 +56,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 store.save(credentials)
                 sessions = null
                 openSessionId = null
+                starting = false
                 client = DaemonClient(credentials)
             } catch (_: RevokedException) {
                 // Pairing sends no token; a daemon that asks for one doesn't know about phones.
@@ -77,6 +80,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         client = null
         sessions = null
         openSessionId = null
+        starting = false
         error = reason
     }
 

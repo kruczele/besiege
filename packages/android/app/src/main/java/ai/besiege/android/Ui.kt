@@ -94,6 +94,7 @@ fun BesiegeApp(model: MainViewModel) {
                 val openId = model.openSessionId
                 when {
                     client == null -> PairScreen(model)
+                    model.starting -> NewSessionScreen(model, client)
                     openId == null -> SessionList(model)
                     else -> SessionScreen(model, client, openId)
                 }
@@ -163,6 +164,7 @@ private fun SessionList(model: MainViewModel) {
     var confirmUnpair by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Sessions", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+        TextButton({ model.starting = true }) { Text("New") }
         TextButton({ confirmUnpair = true }) { Text("Unpair") }
     }
     val sessions = model.sessions

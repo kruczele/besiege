@@ -3,6 +3,8 @@ package ai.besiege.android
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -40,6 +42,24 @@ data class Session(
     val title get() = label ?: agentAdapterName ?: "Terminal #$id"
     val lastActiveAt get() = lastOutputAt ?: createdAt
 }
+
+@Serializable
+data class Campaign(val id: Int, val name: String, val defaultDir: String? = null)
+
+@Serializable
+data class Agent(val name: String, val yoloFlag: String? = null)
+
+@Serializable
+private data class Host(val hostId: String, val status: String)
+
+@Serializable
+private data class Fleet(val hosts: List<Host>)
+
+@Serializable
+private data class Started(val id: Int)
+
+/** What a new session can be started with. */
+data class LaunchChoices(val campaigns: List<Campaign>, val agents: List<Agent>, val hosts: List<String>)
 
 private val URGENCY = listOf("waiting", "working", "starting", "idle")
 
@@ -104,6 +124,32 @@ class DaemonClient(private val credentials: Credentials) {
     suspend fun sessions(): List<Session> =
         daemonJson.decodeFromString<List<Session>>(execute(request("/terminal-sessions").build()))
             .filterNot { it.campaignArchived }
+
+    suspend fun launchChoices(): LaunchChoices = coroutineScope {
+        val campaigns = async { execute(request("/campaigns").build()) }
+        val agents = async { execute(request("/agents").build()) }
+        val fleet = async { execute(request("/fleet/hosts").build()) }
+        LaunchChoices(
+            // A session starts in its campaign's directory.
+            daemonJson.decodeFromString<List<Campaign>>(campaigns.await()).filter { it.defaultDir != null },
+            daemonJson.decodeFromString(agents.await()),
+            daemonJson.decodeFromString<Fleet>(fleet.await()).hosts.filter { it.status == "online" }.map { it.hostId },
+        )
+    }
+
+    /** Null [agent] is a plain shell, null [host] leaves the choice to the fleet. */
+    suspend fun startSession(campaignId: Int, agent: String?, host: String?, yolo: Boolean): Int {
+        val body = buildJsonObject {
+            agent?.let { put("agentAdapterName", it) }
+            host?.let { put("host", it) }
+            put("yolo", yolo)
+            put("openTab", true)
+        }
+        val answer = execute(
+            request("/campaigns/$campaignId/terminals").post(body.toString().toRequestBody(JSON_TYPE)).build(),
+        )
+        return daemonJson.decodeFromString<Started>(answer).id
+    }
 
     suspend fun acknowledge(notificationId: Int) {
         execute(request("/notifications/$notificationId/ack").post(ByteArray(0).toRequestBody()).build())

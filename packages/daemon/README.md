@@ -125,12 +125,26 @@ are only ever used as a last resort.
 
 A spawn request may pass `host` (force a host, still has to be online) or
 `requires: [tag, ...]` (the host needs all those `tags`). Resuming a
-session always pins it to its original host, because that's where the
-agent CLI keeps its transcript.
+session puts it back on its original host unless `host` names another one,
+which moves it there.
 
 Spawns answer within 3s. A placement that takes longer (waiting on a
 woken host) carries on in the background with `placementStatus:
 "placing"`, and the pane's stream shows its progress until it attaches.
+
+### Moving a session
+
+An agent session can continue on another host: pick it in the pane header, or
+next to "Resume" once the session has ended. The control plane checks that the
+destination has the working directory and the agent, ends the session, copies
+the conversation (the adapter's `conversationPaths`) and resumes it there.
+Files in the working directory don't move, so commit and push first.
+
+After each finished turn the control plane keeps a copy of the conversation in
+`$BESIEGE_STATE_DIR/conversations`, so a session can leave a host that is
+switched off. The destination keeps the conversation it replaces, if any, in
+its own `$BESIEGE_STATE_DIR/replaced-conversations`. Both hosts and the control
+plane need a version of Besiege that knows how to do this.
 
 ### When hosts restart
 

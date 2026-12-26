@@ -36,13 +36,13 @@ Roughly in priority order.
 
 ### 1. Phone access
 
-The [Android app](../packages/android/README.md) lists sessions and attaches
-to their terminals over the tailnet, with a revocable token per phone.
+The [Android app](../packages/android/README.md) lists sessions, starts new
+ones and attaches to their terminals over the tailnet, with a revocable token per phone.
 Missing:
 
 - Notifications when an agent needs you, from a background connection to the
   control plane, with reply and answer actions.
-- Starting a session from the phone.
+- Moving a session to another machine from the phone.
 
 ### 2. Several viewers on one session
 
@@ -60,17 +60,13 @@ Missing:
 
 A PTY can't move between machines, but an agent conversation can.
 
-- **Copy transcripts to the control plane.** After each turn, push the
-  transcript (`~/.claude/projects/<slug>/<id>.jsonl`) to the control
-  plane. This also makes a session's history readable while its host is
-  off.
+A session's conversation moves with it, also off a host that is offline (see
+the [daemon README](../packages/daemon/README.md#moving-a-session)). Missing:
+
 - **Push work in progress.** A WIP commit or ref pushed to the remote, so
   the destination host can rebuild the working tree.
-- **A "move to host X" action:**
-  1. Stop the session on its host if that host is reachable.
-  2. Restore the transcript and the WIP state on X.
-  3. Run `--resume` on X.
-  4. Update the row's host so the pane follows.
+- **Read a session's history while its host is off**, from the control
+  plane's copy.
 - **Inbox suggestions.** "krukomp is back — move the mac's session there?"
   This frees the mac's last-resort slot, and also helps when a host is
   persistently overloaded.
