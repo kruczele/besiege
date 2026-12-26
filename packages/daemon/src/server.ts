@@ -19,6 +19,8 @@ import { registerFileRoutes } from "./routes/files.js";
 import { registerExecRoutes } from "./routes/exec.js";
 import { registerFleetRoutes } from "./routes/fleet.js";
 import { registerTunnelRoutes } from "./routes/tunnel.js";
+import { authenticateDevice, deviceMayCall, trackConnection } from "./devices.js";
+import { PAIR_ROUTE, registerDeviceRoutes } from "./routes/devices.js";
 import type { syncPr, syncCampaign } from "./github.js";
 
 type SyncPrFn = typeof syncPr;
@@ -70,10 +72,21 @@ export async function buildServer(
   if (authTokens) {
     const accepted = new Set(authTokens.map((t) => `Bearer ${t}`));
     app.addHook("onRequest", (req, reply, done) => {
-      if (!accepted.has(req.headers.authorization ?? "")) {
+      const authorization = req.headers.authorization ?? "";
+      const route = req.routeOptions.url;
+      // The one-time code in the body is the credential here.
+      if (accepted.has(authorization) || (req.method === "POST" && route === PAIR_ROUTE)) return done();
+
+      const deviceId = authorization.startsWith("Bearer ") ? authenticateDevice(db, authorization.slice(7)) : null;
+      if (deviceId === null) {
         reply.code(401).send({ error: "unauthorized" });
         return;
       }
+      if (!deviceMayCall(req.method, route)) {
+        reply.code(403).send({ error: "not available to paired devices" });
+        return;
+      }
+      trackConnection(deviceId, req.raw.socket);
       done();
     });
   }
@@ -101,6 +114,7 @@ export async function buildServer(
   registerFileRoutes(app);
   registerFleetRoutes(app, db);
   registerTunnelRoutes(app);
+  registerDeviceRoutes(app, db);
   registerGalleryRoutes(app, db);
   registerEventRoutes(app);
   registerOverseerRoutes(app);

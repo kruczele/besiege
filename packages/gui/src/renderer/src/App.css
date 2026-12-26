@@ -1925,6 +1925,14 @@ kbd {
   color: var(--text-disabled);
 }
 
+.phone-qr {
+  display: block;
+  width: 100%;
+  max-width: 15rem;
+  margin: 0.6rem auto;
+  border-radius: var(--radius-sm);
+}
+
 .fleet-badge {
   font-size: var(--text-xs);
   color: var(--accent);

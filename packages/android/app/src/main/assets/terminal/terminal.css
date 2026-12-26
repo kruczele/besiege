@@ -1,0 +1,23 @@
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("vendor/JetBrainsMono-Regular.woff2");
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-weight: bold;
+  src: url("vendor/JetBrainsMono-Bold.woff2");
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #151719;
+}
+
+#terminal {
+  height: 100%;
+  touch-action: none;
+}
