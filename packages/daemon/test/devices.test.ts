@@ -57,6 +57,8 @@ test("a device reaches only what the app uses", async () => {
     (await tcp.inject({ method, url, headers: as(token) })).statusCode;
   assert.equal(await status("GET", "/terminal-sessions"), 200);
   assert.equal(await status("POST", "/notifications/999/ack"), 404);
+  for (const url of ["/campaigns", "/agents", "/fleet/hosts"]) assert.equal(await status("GET", url), 200, url);
+  assert.equal(await status("POST", "/campaigns/999/terminals"), 404);
   for (const [method, url] of [
     ["GET", "/devices"],
     ["POST", "/devices/pairing"],

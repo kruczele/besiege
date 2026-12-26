@@ -80,6 +80,10 @@ export function revokeDevice(db: Database.Database, id: number): boolean {
 // a new route is out of a phone's reach until someone adds it here.
 const DEVICE_ROUTES = new Set([
   "GET /health",
+  "GET /campaigns",
+  "GET /agents",
+  "GET /fleet/hosts",
+  "POST /campaigns/:campaignId/terminals",
   "GET /terminal-sessions",
   "GET /terminals/:id/stream",
   "POST /notifications/:id/ack",

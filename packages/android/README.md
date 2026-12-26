@@ -1,7 +1,8 @@
 # Besiege for Android
 
 Every session in the fleet, the ones waiting for you first, and one terminal at
-a time with a prompt box and the keys a phone keyboard lacks. Works while
+a time with a prompt box and the keys a phone keyboard lacks. "New" starts a
+session on any machine; it gets a tab of its own in its campaign. Works while
 Tailscale is connected on the phone. It talks straight to the control plane's
 TCP listener, so nothing else has to be running.
 

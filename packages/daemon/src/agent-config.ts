@@ -36,10 +36,16 @@ export interface AgentConfig {
   // (codex: ~/.codex/sessions/YYYY/MM/DD/) whose first line is a
   // session_meta record carrying the conversation id and cwd.
   sessionIdFromRolloutDir?: string;
+  // The files and directories that hold one conversation, copied when a session
+  // moves to another machine; the first must exist. {sessionId} is the
+  // conversation id and {project} the working directory the way Claude Code
+  // names it (every non-alphanumeric character as "-"). Without it, sessions
+  // can only be resumed where they ran.
+  conversationPaths?: string[];
   // Always place this adapter's sessions on this host (a fleet host id)
   // instead of letting the scheduler choose. For agents that only work where
   // their data lives. A host named in the spawn request still wins, and
-  // resuming a session stays pinned to its original host. Read by the
+  // resuming a session stays on its original host by default. Read by the
   // control plane, which does the placing, so it only needs to be set there.
   host?: string;
 }

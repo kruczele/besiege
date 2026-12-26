@@ -1653,6 +1653,12 @@ kbd {
   white-space: nowrap;
 }
 
+select.terminal-grid-pane-host {
+  background: var(--surface);
+  font-family: inherit;
+  cursor: pointer;
+}
+
 .terminal-grid-pane-actions {
   display: flex;
   flex-shrink: 0;

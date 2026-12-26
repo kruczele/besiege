@@ -9,6 +9,7 @@ import { choosePlacement, fleetToken, hostUrl, PlacementError, type Placement, t
 import type { Heartbeat } from "./heartbeat.js";
 import { hostId as selfId } from "./host.js";
 import { remapSessionIds, sessionIdsInTree, type PaneNode } from "./layout-tree.js";
+import { dropCopy, keepCopy, moveConversation } from "./moves.js";
 import * as ptyHost from "./pty-host.js";
 import { LaunchError, type LaunchSpec } from "./pty-host.js";
 import { killRemote, launchRemote } from "./remote-exec.js";
@@ -66,8 +67,8 @@ export interface SpawnRequest {
   host?: string;
   requires?: string[];
   taskSlug?: string;
-  // Continue this session's agent conversation. Pins placement to its host,
-  // since that's where the agent CLI keeps the transcript.
+  // Continue this session's agent conversation: where it ran, or on `host`,
+  // which moves it there.
   resumeFrom?: TerminalSessionRow;
 }
 
@@ -83,8 +84,8 @@ function insertRow(db: Database.Database, req: SpawnRequest): number {
     .prepare(
       `INSERT INTO terminal_sessions
          (campaign_id, label, cwd, status, created_at, agent_adapter_name, yolo, extra_args,
-          agent_session_id, resume_session_id, task_slug, placement_status)
-       VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, 'placing')`,
+          agent_session_id, resume_session_id, task_slug, host_id, placement_status)
+       VALUES (?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, 'placing')`,
     )
     .run(
       req.campaignId,
@@ -101,6 +102,9 @@ function insertRow(db: Database.Database, req: SpawnRequest): number {
       prior?.agent_session_id ?? randomUUID(),
       prior?.resume_session_id ?? null,
       prior?.task_slug ?? req.taskSlug ?? null,
+      // Until it runs elsewhere, that's still where its conversation is; a
+      // failed move is resumed from this row.
+      prior?.host_id ?? null,
     );
   return Number(info.lastInsertRowid);
 }
@@ -150,17 +154,22 @@ async function placeAndLaunch(
   db: Database.Database,
   id: number,
   req: PlacementRequest,
-  resume: boolean,
+  prior: TerminalSessionRow | undefined,
 ): Promise<SpawnResult> {
   const setNote = (message: string) =>
     db.prepare("UPDATE terminal_sessions SET placement_note = ? WHERE id = ?").run(message, id);
   let placement: Placement | undefined;
   try {
     placement = await choosePlacement(db, req, setNote);
+    if (prior && placement.hostId !== sessionHost(prior)) {
+      const { cwd, reason } = await moveConversation(db, prior, placement.hostId, setNote);
+      placement.reason = reason;
+      db.prepare("UPDATE terminal_sessions SET cwd = ? WHERE id = ?").run(cwd, id);
+    }
     const row = getRow(db, id);
     if (!row || row.status !== "active") return { ok: false, status: 409, error: "session closed while placing" };
     setNote(`starting on ${placement.hostId}…`);
-    const spec = specFor(row, placement, resume);
+    const spec = specFor(row, placement, prior !== undefined);
     const record =
       placement.hostId === selfId ? ptyHost.launch(spec) : await launchRemote(placement.url!, fleetToken(), spec);
     if (!recordPlaced(db, id, placement, record)) {
@@ -183,10 +192,14 @@ function placementRequest(req: SpawnRequest): PlacementRequest {
   return {
     adapterName: req.agentAdapterName ?? null,
     origin: req.origin,
-    host: req.resumeFrom
-      ? sessionHost(req.resumeFrom)
-      : (req.host ?? (req.agentAdapterName ? findAgentConfig(req.agentAdapterName)?.host : undefined)),
-    pinned: !!req.resumeFrom,
+    host:
+      req.host ??
+      (req.resumeFrom
+        ? sessionHost(req.resumeFrom)
+        : req.agentAdapterName
+          ? findAgentConfig(req.agentAdapterName)?.host
+          : undefined),
+    pinned: !!req.resumeFrom && !req.host,
     requires: req.requires ?? [],
   };
 }
@@ -196,7 +209,7 @@ function placementRequest(req: SpawnRequest): PlacementRequest {
 // the pane's stream shows progress until it lands.
 export async function spawnSession(db: Database.Database, req: SpawnRequest): Promise<SpawnResult> {
   const id = insertRow(db, req);
-  const placing = placeAndLaunch(db, id, placementRequest(req), !!req.resumeFrom);
+  const placing = placeAndLaunch(db, id, placementRequest(req), req.resumeFrom);
   const settled = await Promise.race([
     placing,
     new Promise<null>((resolve) => setTimeout(() => resolve(null), SYNC_PLACEMENT_WAIT_MS)),
@@ -280,6 +293,8 @@ export function removeSession(db: Database.Database, id: number): boolean {
   if (!row) return false;
   if (row.status === "active") void killSession(db, row);
   db.prepare("DELETE FROM terminal_sessions WHERE id = ?").run(id);
+  const others = db.prepare("SELECT 1 FROM terminal_sessions WHERE agent_session_id = ?").get(row.agent_session_id);
+  if (row.agent_session_id && !others) void dropCopy(row.agent_session_id);
   return true;
 }
 
@@ -344,7 +359,7 @@ async function resumeOnHost(db: Database.Database, prior: TerminalSessionRow): P
     db,
     id,
     { adapterName: prior.agent_adapter_name, origin: null, host: sessionHost(prior), pinned: true, requires: [] },
-    true,
+    prior,
   );
   if (result.ok) return id;
   db.prepare("DELETE FROM terminal_sessions WHERE id = ?").run(id);
@@ -384,8 +399,10 @@ export async function reconcileHost(db: Database.Database, hb: Heartbeat, previo
     if (exec?.status === "active") {
       if (exec.rssBytes) updatePeak.run(exec.rssBytes, row.id);
       if (exec.resumeSessionId) fillResumeId(db, row.id, exec.resumeSessionId);
+      void keepCopy(row, hb.hostId, exec);
     } else if (exec) {
       markExited(db, row.id, exec.exitCode);
+      void keepCopy(row, hb.hostId, exec);
     } else if (restarted) {
       markExited(db, row.id, null);
       died.push(row);
