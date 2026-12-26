@@ -7,12 +7,14 @@ import type {
   CampaignStep,
   ConfigRule,
   DaemonHealth,
+  Device,
   DaemonResult,
   FleetOverview,
   FleetServiceInput,
   Gallery,
   Task,
   Notification,
+  Pairing,
   SessionOverview,
   StatusUpdate,
   PaneNode,
@@ -34,6 +36,10 @@ const api = {
   setFleetServiceEnabled: (id: number, enabled: boolean): Promise<DaemonResult<unknown>> =>
     ipcRenderer.invoke("fleet:update-service", id, { enabled }),
   deleteFleetService: (id: number): Promise<DaemonResult<void>> => ipcRenderer.invoke("fleet:delete-service", id),
+
+  listDevices: (): Promise<DaemonResult<Device[]>> => ipcRenderer.invoke("devices:list"),
+  startPairing: (): Promise<DaemonResult<Pairing>> => ipcRenderer.invoke("devices:start-pairing"),
+  revokeDevice: (id: number): Promise<DaemonResult<void>> => ipcRenderer.invoke("devices:revoke", id),
 
   listConfigRules: (): Promise<DaemonResult<ConfigRule[]>> => ipcRenderer.invoke("config:list"),
   createConfigRule: (pattern: string, context: string, besiegeOnly?: boolean): Promise<DaemonResult<ConfigRule>> =>

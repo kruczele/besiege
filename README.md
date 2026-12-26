@@ -101,7 +101,7 @@ Besiege's fleet was designed around Tailscale from the start, and is tightly cou
 - **The tailnet is the trust boundary.** The daemon executes arbitrary commands, so its TCP listener must never be bound beyond the tailnet (no `0.0.0.0`, no port-forwarding). A bearer token is generated on first run and required between daemons, but it is defense in depth on top of the tailnet, not a substitute for it.
 - **Host naming follows Tailscale.** Host ids default to the lowercased machine name, matching how Tailscale names devices.
 - **Encryption is Tailscale's.** Service tunnels are plain TCP between daemons and rely on WireGuard for confidentiality.
-- **What it does not do:** Besiege doesn't call the Tailscale API or CLI, so there's nothing to authenticate against. Any private network with stable, mutually reachable addresses should technically work, but only a tailnet is what it's built, tested and secured around. Phone access is planned on `tailscale serve` with identity headers (see the [roadmap](docs/fleet-roadmap.md#1-phone--web-access-to-the-control-plane)).
+- **What it does not do:** Besiege doesn't call the Tailscale API or CLI, so there's nothing to authenticate against. Any private network with stable, mutually reachable addresses should technically work, but only a tailnet is what it's built, tested and secured around. The [Android app](packages/android/README.md) reaches the control plane the same way.
 
 Running a single machine needs no Tailscale at all.
 
@@ -134,6 +134,7 @@ The full requirements and architecture spec is in [`docs/besiege-spec.md`](docs/
 |---|---|
 | [`packages/daemon`](packages/daemon) | HTTP API over a Unix socket, SQLite state, agent hooks, GitHub sync, fleet scheduler |
 | `packages/gui` | Electron app — campaign grid, inbox, Fleet tab, config UI. Also ships a browser-based alternative (`src/web`) that reuses the same UI over HTTP/WebSocket instead of Electron IPC. |
+| [`packages/android`](packages/android) | Android app: session list and terminals from a phone on the tailnet. |
 | `packages/tui` | Terminal UI — **early-stage spike**, not wired into the root `pnpm dev` scripts. See [Status](#status). |
 
 ### Supported agents
@@ -212,7 +213,7 @@ This is a working daemon + GUI, actively evolving — not a finished product. So
 - **TUI (`packages/tui`) is an early-stage spike**, not at "full functional parity" with the GUI the spec calls for, and not wired into the root `pnpm dev`/`pnpm dev:*` scripts. Its own code notes that PTY pane full-screen rendering hasn't actually been verified against a live terminal yet.
 - **Antigravity (`agy`) hook support was reverse-engineered** from the installed binary, not an official schema — treat it as a first pass likely to need correction, not a confirmed contract. Details and specific unknowns in [`packages/daemon/README.md`](packages/daemon/README.md#wiring-antigravity-agy-hooks).
 - **GUI/TUI update model is still undecided** — push from the daemon vs. each client polling on an interval. Currently polling; not settled as the long-term answer.
-- **Fleet is early.** No phone access yet (the web UI is localhost-only and unauthenticated), no moving a session between hosts, and attaching one session from two machines at once is rough (the terminal size flips between them). The ordered list is in [`docs/fleet-roadmap.md`](docs/fleet-roadmap.md).
+- **Fleet is early.** The Android app can't notify you or start sessions yet, no moving a session between hosts, and attaching one session from two machines at once is rough (the terminal size flips between them). The ordered list is in [`docs/fleet-roadmap.md`](docs/fleet-roadmap.md).
 
 If something looks unfinished, check [`docs/besiege-spec.md`](docs/besiege-spec.md)'s "Open questions" section first — several of these are known and deliberate, not oversights.
 

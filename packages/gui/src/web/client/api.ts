@@ -73,6 +73,10 @@ export const webApi: Api = {
   setFleetServiceEnabled: (id, enabled) => wrap(() => daemon.updateFleetService(id, { enabled })),
   deleteFleetService: (id) => wrap(() => daemon.deleteFleetService(id)),
 
+  listDevices: () => wrap(daemon.fetchDevices),
+  startPairing: () => wrap(daemon.startPairing),
+  revokeDevice: (id) => wrap(() => daemon.revokeDevice(id)),
+
   listConfigRules: () => wrap(daemon.fetchConfigRules),
   createConfigRule: (pattern, context, besiegeOnly) =>
     wrap(() => daemon.createConfigRule(pattern, context, besiegeOnly)),

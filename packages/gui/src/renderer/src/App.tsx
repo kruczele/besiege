@@ -51,6 +51,7 @@ import { LinkOverlay } from "./LinkOverlay.js";
 import { notificationIdOf, openNeeds, OverseerPanel, useOverseer } from "./OverseerPanel.js";
 import { mostUrgent, sessionTitle, useActivityById, useSessionOverview } from "./sessions.js";
 import { TerminalsMain } from "./Terminals.js";
+import { Phones } from "./Phones.js";
 import { ActivityDot, CampaignIcon, Collapse, EmptyState } from "./ui.js";
 import favicon from "../../web/client/public/favicon.png";
 
@@ -1660,6 +1661,7 @@ function LivePanel({
           onChanged={reloadFleet}
         />
       ))}
+      {fleet && <Phones />}
       {claims.length > 0 && (
         <>
           <h3 className="fleet-section-title">Claimed PRs</h3>

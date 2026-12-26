@@ -1,0 +1,20 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.5.0"
+
+[libraries]
+activity-compose = "androidx.activity:activity-compose:1.13.1"
+compose-bom = "androidx.compose:compose-bom:2026.12.00"
+compose-material3 = { module = "androidx.compose.material3:material3" }
+lifecycle-viewmodel-compose = "androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1"
+lifecycle-runtime-compose = "androidx.lifecycle:lifecycle-runtime-compose:2.11.1"
+webkit = "androidx.webkit:webkit:1.18.0"
+okhttp = "com.squareup.okhttp3:okhttp:5.5.1"
+serialization-json = "org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0"
+zxing-embedded = "com.journeyapps:zxing-android-embedded:4.3.0"
+junit = "junit:junit:4.13.2"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

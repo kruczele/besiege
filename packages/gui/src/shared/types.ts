@@ -35,6 +35,19 @@ export interface Notification {
   supersededAt: string | null;
 }
 
+// A phone paired with the control plane.
+export interface Device {
+  id: number;
+  name: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+}
+
+export interface Pairing {
+  uri: string;
+  expiresAt: string;
+}
+
 export interface StatusUpdate {
   id: number;
   sessionId: string;
