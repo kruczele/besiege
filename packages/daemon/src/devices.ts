@@ -86,6 +86,7 @@ const DEVICE_ROUTES = new Set([
   "POST /campaigns/:campaignId/terminals",
   "GET /terminal-sessions",
   "GET /terminals/:id/stream",
+  "POST /terminals/:id/kill",
   "POST /notifications/:id/ack",
 ]);
 

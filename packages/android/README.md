@@ -2,7 +2,8 @@
 
 Every session in the fleet, the ones waiting for you first, and one terminal at
 a time with a prompt box and the keys a phone keyboard lacks. "New" starts a
-session on any machine; it gets a tab of its own in its campaign. Works while
+session on any machine; it gets a tab of its own in its campaign. Long-press a
+session to terminate it; its record stays on the computer. Works while
 Tailscale is connected on the phone. It talks straight to the control plane's
 TCP listener, so nothing else has to be running.
 

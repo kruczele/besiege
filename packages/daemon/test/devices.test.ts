@@ -59,10 +59,12 @@ test("a device reaches only what the app uses", async () => {
   assert.equal(await status("POST", "/notifications/999/ack"), 404);
   for (const url of ["/campaigns", "/agents", "/fleet/hosts"]) assert.equal(await status("GET", url), 200, url);
   assert.equal(await status("POST", "/campaigns/999/terminals"), 404);
+  assert.equal(await status("POST", "/terminals/999/kill"), 404);
   for (const [method, url] of [
     ["GET", "/devices"],
     ["POST", "/devices/pairing"],
     ["DELETE", "/devices/1"],
+    ["DELETE", "/terminals/1"],
     ["POST", "/exec/sessions"],
     ["GET", "/files?path=/etc/passwd"],
     ["GET", "/nope"],
@@ -75,6 +77,24 @@ test("pairing is the only thing open without a token", async () => {
   assert.equal((await tcp.inject("/terminal-sessions")).statusCode, 401);
   assert.equal((await tcp.inject({ method: "POST", url: "/devices/pairing" })).statusCode, 401);
   assert.equal((await tcp.inject({ url: "/devices", headers: as("fleet-token") })).statusCode, 200);
+});
+
+test("a device can terminate a session, which keeps its record", async () => {
+  const { token } = await pair("Pixel");
+  const campaign = (await local.inject({ method: "POST", url: "/campaigns", payload: { name: "k" } })).json();
+  const session = (
+    await local.inject({ method: "POST", url: `/campaigns/${campaign.id}/terminals`, payload: { cwd: tmpdir() } })
+  ).json();
+  const listed = async () =>
+    ((await tcp.inject({ url: "/terminal-sessions", headers: as(token) })).json() as { id: number }[]).some(
+      (s) => s.id === session.id,
+    );
+  assert.equal(await listed(), true);
+  const kill = () => tcp.inject({ method: "POST", url: `/terminals/${session.id}/kill`, headers: as(token) });
+  assert.equal((await kill()).statusCode, 200);
+  assert.equal(await listed(), false);
+  assert.equal((await local.inject(`/terminals/${session.id}`)).json().status, "exited");
+  assert.equal((await kill()).statusCode, 200, "already over is fine");
 });
 
 test("revoking a device cuts its open terminal and its token", async () => {

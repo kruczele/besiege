@@ -102,6 +102,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Drops a terminated session without waiting for the next poll. */
+    fun forget(sessionId: Int) {
+        sessions = sessions?.filterNot { it.id == sessionId }
+    }
+
     fun acknowledge(notificationId: Int) {
         val client = client ?: return
         viewModelScope.launch {
