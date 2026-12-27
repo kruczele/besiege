@@ -38,15 +38,11 @@ Roughly in priority order.
 
 The [Android app](../packages/android/README.md) lists sessions, starts new
 ones and attaches to their terminals over the tailnet, with a revocable token per phone.
-The web UI also has a phone layout, reachable through `tailscale serve`
-(see "From a phone" in the [README](../README.md#from-a-phone)). Missing:
+Missing:
 
-- Notifications when an agent needs you, from the app's background connection
-  to the control plane, with reply and answer actions.
+- Notifications when an agent needs you, from a background connection to the
+  control plane, with reply and answer actions.
 - Moving a session to another machine from the phone.
-- In the web UI's phone layout: starting a session, and approve/deny buttons
-  for agents blocked on permission prompts. Today you answer with the number,
-  arrow and Enter keys.
 
 ### 2. Several viewers on one session
 

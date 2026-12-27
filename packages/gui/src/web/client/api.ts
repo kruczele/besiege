@@ -32,17 +32,6 @@ interface StreamEntry {
 }
 
 const streams = new Map<number, StreamEntry>();
-const connectionListeners = new Set<() => void>();
-
-export function onConnectionChange(listener: () => void): () => void {
-  connectionListeners.add(listener);
-  return () => connectionListeners.delete(listener);
-}
-
-export const isStreamOpen = (id: number) => streams.get(id)?.ws.readyState === WebSocket.OPEN;
-
-const notifyConnection = () => connectionListeners.forEach((listener) => listener());
-
 const RESET_TERMINAL = "\x1bc";
 const MAX_RETRY_MS = 10_000;
 
@@ -69,7 +58,6 @@ function listen(id: number, entry: StreamEntry, reconnected: boolean): void {
 
   ws.onopen = () => {
     if (entry.size) ws.send(JSON.stringify({ type: "resize", ...entry.size }));
-    notifyConnection();
   };
 
   ws.onmessage = (event) => {
@@ -97,7 +85,6 @@ function listen(id: number, entry: StreamEntry, reconnected: boolean): void {
 
   ws.onclose = () => {
     if (streams.get(id) !== entry || entry.ws !== ws) return;
-    notifyConnection();
     if (entry.ended) return;
     const delay = Math.min(1000 * 2 ** entry.retries++, MAX_RETRY_MS);
     entry.retryTimer = setTimeout(() => reconnect(id, entry), delay);
@@ -106,27 +93,15 @@ function listen(id: number, entry: StreamEntry, reconnected: boolean): void {
 
 function reconnect(id: number, entry: StreamEntry): void {
   clearTimeout(entry.retryTimer);
-  const stale = entry.ws;
   entry.ws = connect(id);
-  stale.close();
   listen(id, entry, true);
-  notifyConnection();
 }
 
-// A phone that slept or changed networks can hold a socket that still claims to
-// be open, so after a long absence every stream is replaced.
-const LONG_ABSENCE_MS = 20_000;
-let hiddenAt: number | null = null;
-
+// Timers are throttled in a hidden tab, so don't wait for one on return.
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) {
-    hiddenAt = Date.now();
-    return;
-  }
-  const isLocal = location.hostname === "localhost" || location.hostname === "127.0.0.1";
-  const wasAway = !isLocal && hiddenAt !== null && Date.now() - hiddenAt > LONG_ABSENCE_MS;
+  if (document.hidden) return;
   for (const [id, entry] of streams) {
-    if (!entry.ended && (wasAway || entry.ws.readyState === WebSocket.CLOSED)) reconnect(id, entry);
+    if (!entry.ended && entry.ws.readyState === WebSocket.CLOSED) reconnect(id, entry);
   }
 });
 
