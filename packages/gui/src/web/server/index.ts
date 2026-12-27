@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { refusal } from "./access.js";
 import { proxyToDaemon } from "./proxy.js";
 import { proxyTerminalStream } from "./ws-proxy.js";
 import { serveStatic } from "./static.js";
@@ -11,6 +12,11 @@ const host = "127.0.0.1";
 const clientRoot = join(__dirname, "../web");
 
 const server = createServer((req, res) => {
+  const refused = refusal(req);
+  if (refused) {
+    res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" }).end(`Refused: ${refused}\n`);
+    return;
+  }
   if (req.url?.startsWith("/api/")) {
     proxyToDaemon(req, res);
     return;
@@ -23,6 +29,10 @@ const server = createServer((req, res) => {
 });
 
 server.on("upgrade", (req, socket, head) => {
+  if (refusal(req)) {
+    socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+    return;
+  }
   if (isServicePath(req.url)) {
     void upgradeToService(req, socket, head);
     return;

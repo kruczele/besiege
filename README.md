@@ -176,7 +176,7 @@ pnpm dev:webclient   # builds the browser bundle, rebuilds on change
 pnpm dev:webserver   # serves it + proxies to the daemon, on http://127.0.0.1:4571
 ```
 
-The web server binds to `127.0.0.1` only and has **no authentication** — it grants shell/agent command execution to whoever can reach it, so it must never be exposed beyond localhost (e.g. don't port-forward it, don't bind it to `0.0.0.0`).
+The web server binds to `127.0.0.1` only, refuses requests made by other websites, and has **no authentication** — it grants shell/agent command execution to whoever can reach it, so it must never be exposed beyond localhost (e.g. don't port-forward it, don't bind it to `0.0.0.0`).
 
 ### Native Windows app, daemon in WSL2
 

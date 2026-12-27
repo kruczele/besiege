@@ -241,8 +241,14 @@ function TerminalView({ id, onTitle }: { id: number; onTitle: (title: string) =>
     });
     resizeObserver.observe(container);
 
+    // The PTY has one size, set by whichever viewer resized last. Coming back
+    // to a pane takes it back from, say, a phone that opened the same session.
+    const reclaimSize = () => window.api.resizeTerminal(id, mounted.term.cols, mounted.term.rows);
+    mounted.host.addEventListener("focusin", reclaimSize);
+
     return () => {
       resizeObserver.disconnect();
+      mounted.host.removeEventListener("focusin", reclaimSize);
       // A pane closed via handleClosePane has already been torn down.
       if (terminalCache.get(id) === mounted) parkTerminal(id, mounted);
     };
