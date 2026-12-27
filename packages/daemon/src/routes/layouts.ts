@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type Database from "better-sqlite3";
 import {
+  chainFromSessionIds,
   emptyTree,
   leavesInOrder,
   pinNote,
@@ -42,6 +43,20 @@ export function pruneSessionFromLayouts(db: Database.Database, campaignId: numbe
     if (!sessionIdsInTree(tree).includes(sessionId)) continue;
     update.run(JSON.stringify(remapSessionIds(tree, new Map([[sessionId, null]]))), row.id);
   }
+}
+
+export function openTab(
+  db: Database.Database,
+  session: { id: number; campaign_id: number; label: string | null },
+): void {
+  db.prepare(
+    "INSERT INTO terminal_layouts (campaign_id, name, created_at, layout_tree, is_name_custom) VALUES (?, ?, ?, ?, 0)",
+  ).run(
+    session.campaign_id,
+    session.label ?? "Terminal",
+    new Date().toISOString(),
+    JSON.stringify(chainFromSessionIds([session.id])),
+  );
 }
 
 export function registerLayoutRoutes(app: FastifyInstance, db: Database.Database) {

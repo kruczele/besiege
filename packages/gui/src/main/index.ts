@@ -16,6 +16,9 @@ import {
   deleteCampaign,
   deleteConfigRule,
   deleteFleetService,
+  fetchDevices,
+  revokeDevice,
+  startPairing,
   deleteLayout,
   deleteStep,
   deleteTerminal,
@@ -204,6 +207,9 @@ daemonHandle("fleet:list", fetchFleet);
 daemonHandle("fleet:create-service", (input: FleetServiceInput) => createFleetService(input));
 daemonHandle("fleet:update-service", (id: number, fields: { enabled?: boolean }) => updateFleetService(id, fields));
 daemonHandle("fleet:delete-service", (id: number) => deleteFleetService(id));
+daemonHandle("devices:list", () => fetchDevices());
+daemonHandle("devices:start-pairing", () => startPairing());
+daemonHandle("devices:revoke", (id: number) => revokeDevice(id));
 daemonHandle("notifications:list", (unacknowledgedOnly: boolean) =>
   fetchNotifications(unacknowledgedOnly),
 );

@@ -55,8 +55,8 @@ export interface PlacementRequest {
   origin: string | null;
   // Forces a host. Skips the capacity check but still needs it online.
   host?: string;
-  // Like host, but the session can't run anywhere else (its agent
-  // transcript lives there), which changes the error a user sees.
+  // Like host, but nobody chose it: it's where the session being resumed ran,
+  // which changes the error a user sees.
   pinned?: boolean;
   requires: string[];
 }
@@ -256,7 +256,7 @@ export async function choosePlacement(
     if (!isOnline(id, config)) {
       throw new PlacementError(
         req.pinned
-          ? `this session's agent transcript lives on ${id}, which is offline — bring it back to resume`
+          ? `this session ran on ${id}, which is offline — bring it back, or pick another machine to resume on`
           : `host ${id} is offline`,
       );
     }

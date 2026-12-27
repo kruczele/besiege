@@ -8,6 +8,7 @@ import type {
   CampaignStep,
   ConfigRule,
   DaemonHealth,
+  Device,
   DirListing,
   FailureSignature,
   FileContent,
@@ -17,6 +18,7 @@ import type {
   Gallery,
   Task,
   Notification,
+  Pairing,
   SessionOverview,
   StatusUpdate,
   PaneNode,
@@ -97,6 +99,10 @@ export const createFleetService = (input: FleetServiceInput) =>
 export const updateFleetService = (id: number, fields: Partial<{ enabled: boolean }>) =>
   callDaemon<unknown>("PATCH", `/fleet/services/${id}`, fields);
 export const deleteFleetService = (id: number) => callDaemon<void>("DELETE", `/fleet/services/${id}`);
+
+export const fetchDevices = () => callDaemon<Device[]>("GET", "/devices");
+export const startPairing = () => callDaemon<Pairing>("POST", "/devices/pairing");
+export const revokeDevice = (id: number) => callDaemon<void>("DELETE", `/devices/${id}`);
 
 export const createConfigRule = (pattern: string, context: string, besiegeOnly?: boolean) =>
   callDaemon<ConfigRule>("POST", "/config/rules", { pattern, context, besiege_only: besiegeOnly });

@@ -5,7 +5,8 @@
 #
 # Fields: name (required), binary (required), yoloFlag, promptArgs, mcpConfigFlag,
 # sessionIdFlag, resumeFlag, mcpRegisterCommand, sessionIdFromWorkspaceCache,
-# sessionIdFromRolloutDir, host (all optional). host pins the adapter's sessions
+# sessionIdFromRolloutDir, conversationPaths, host (all optional). conversationPaths
+# lists the files copied when a session moves to another machine. host pins the adapter's sessions
 # to one fleet host (read on the control plane, which places them). mcpConfigFlag/sessionIdFlag/resumeFlag are argv templates —
 # {path} and {sessionId} get substituted at launch time. promptArgs opens an
 # interactive session with a first message ({prompt}); without it an agent
@@ -24,6 +25,9 @@
   sessionIdFlag: "--session-id {sessionId}"
   resumeFlag: "--resume {sessionId}"
   promptArgs: "-- {prompt}"
+  conversationPaths:
+    - "~/.claude/projects/{project}/{sessionId}.jsonl"
+    - "~/.claude/projects/{project}/{sessionId}"
 - name: Codex
   binary: codex
   yoloFlag: --dangerously-bypass-approvals-and-sandbox
@@ -42,3 +46,7 @@
   promptArgs: "--prompt-interactive {prompt}"
   mcpRegisterCommand: "mcp add besiege {execPath} {mcpEntryPoint}"
   sessionIdFromWorkspaceCache: "~/.gemini/antigravity-cli/cache/last_conversations.json"
+  conversationPaths:
+    - "~/.gemini/antigravity-cli/conversations/{sessionId}.db"
+    - "~/.gemini/antigravity-cli/conversations/{sessionId}.db-wal"
+    - "~/.gemini/antigravity-cli/brain/{sessionId}"

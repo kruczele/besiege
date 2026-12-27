@@ -2,20 +2,21 @@ import type { FastifyInstance } from "fastify";
 import type Database from "better-sqlite3";
 import type { WebSocket } from "ws";
 import { activityOf, type OpenNotification } from "../activity.js";
-import { fleetToken, hostUrl } from "../fleet.js";
+import { fleetToken, hostUrl, isHostOnline } from "../fleet.js";
 import { isActiveTask } from "../tasks.js";
 import { ORIGIN_HOST_HEADER, hostId as selfId } from "../host.js";
 import * as ptyHost from "../pty-host.js";
 import { openRemoteStream } from "../remote-exec.js";
 import {
   killSession,
+  remapLayouts,
   removeSession,
   sessionHost,
   spawnSession,
   type SpawnResult,
   type TerminalSessionRow,
 } from "../terminals.js";
-import { pruneSessionFromLayouts } from "./layouts.js";
+import { openTab, pruneSessionFromLayouts } from "./layouts.js";
 
 const PLACING_POLL_MS = 500;
 const PLACING_MAX_WAIT_MS = 5 * 60_000;
@@ -303,7 +304,8 @@ export function registerTerminalRoutes(app: FastifyInstance, db: Database.Databa
       // resumeSessionsOnBoot): relaunches the same agent conversation from
       // an exited session's own agent_session_id, e.g. a "Resume" button
       // on a pane whose agent process ended. Every other field on the body
-      // is ignored in favor of what's recorded on that prior session.
+      // but host is ignored in favor of what's recorded on that prior session;
+      // another host than it ran on moves it there, ending it first.
       resumeFromTerminalId?: number;
       // Run on this host regardless of load (still has to be online).
       host?: string;
@@ -311,6 +313,9 @@ export function registerTerminalRoutes(app: FastifyInstance, db: Database.Databa
       requires?: string[];
       // Start the agent on this task (GET /tasks).
       taskSlug?: string;
+      // Give the session a tab of its own, for a client that doesn't manage
+      // panes; without one it would be running but nowhere to be seen.
+      openTab?: boolean;
     };
   }>("/campaigns/:campaignId/terminals", async (req, reply) => {
     const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(req.params.campaignId) as
@@ -335,6 +340,12 @@ export function registerTerminalRoutes(app: FastifyInstance, db: Database.Databa
         reply.code(400);
         return { error: "session has no resumable agent conversation" };
       }
+      const host = req.body.host?.toLowerCase();
+      const current = sessionHost(prior);
+      if (prior.status === "active" && (host ?? current) === current && isHostOnline(current)) {
+        reply.code(409);
+        return { error: `this session is already running on ${current}` };
+      }
       // Whether the adapter can resume is checked by the host that runs it,
       // against its own agents config.
       const result = await spawnSession(db, {
@@ -345,8 +356,10 @@ export function registerTerminalRoutes(app: FastifyInstance, db: Database.Databa
         yolo: Boolean(prior.yolo),
         extraArgs: prior.extra_args ?? undefined,
         origin,
+        host,
         resumeFrom: prior,
       });
+      if (result.ok) remapLayouts(db, new Map([[prior.id, result.row.id]]));
       return sendSpawnResult(db, result, reply);
     }
 
@@ -382,6 +395,7 @@ export function registerTerminalRoutes(app: FastifyInstance, db: Database.Databa
       requires: req.body?.requires,
       taskSlug,
     });
+    if (result.ok && req.body?.openTab) openTab(db, result.row);
     return sendSpawnResult(db, result, reply);
   });
 

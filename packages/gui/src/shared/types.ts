@@ -35,6 +35,19 @@ export interface Notification {
   supersededAt: string | null;
 }
 
+// A phone paired with the control plane.
+export interface Device {
+  id: number;
+  name: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+}
+
+export interface Pairing {
+  uri: string;
+  expiresAt: string;
+}
+
 export interface StatusUpdate {
   id: number;
   sessionId: string;
@@ -127,6 +140,8 @@ export interface AgentAdapter {
   resumeFlag: string | null;
   // Absent when the agent can't be opened with a first message, so can't start on a task.
   promptArgs?: string;
+  // Absent when its sessions can only be resumed on the machine they ran on.
+  conversationPaths?: string[];
 }
 
 // A pane grid is a tree that strictly alternates row-lists and col-lists: a

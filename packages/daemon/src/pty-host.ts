@@ -508,6 +508,22 @@ export function kill(execId: string): boolean {
   return true;
 }
 
+// A killed agent still writes the end of its transcript on the way out.
+export async function waitForExit(execId: string, timeoutMs = 5000): Promise<void> {
+  const pid = exited.get(execId)?.pid;
+  if (!pid) return;
+  const deadline = Date.now() + timeoutMs;
+  try {
+    while (Date.now() < deadline) {
+      process.kill(pid, 0);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // Gone.
+  }
+}
+
 export function killAll(): void {
   for (const session of [...live.values()]) {
     retire(session, null);

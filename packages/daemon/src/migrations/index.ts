@@ -835,6 +835,18 @@ export const migrations: Migration[] = [
       );
     },
   },
+  {
+    name: "0048_devices",
+    sql: `
+      CREATE TABLE devices (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        last_seen_at TEXT
+      );
+    `,
+  },
 ];
 
 // Seeded as a besiege_only '*' rule, like the orientation rule below — plain
