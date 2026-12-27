@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -55,6 +58,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -95,7 +99,7 @@ fun BesiegeApp(model: MainViewModel) {
                 when {
                     client == null -> PairScreen(model)
                     model.starting -> NewSessionScreen(model, client)
-                    openId == null -> SessionList(model)
+                    openId == null -> SessionList(model, client)
                     else -> SessionScreen(model, client, openId)
                 }
             }
@@ -160,7 +164,8 @@ private fun PairScreen(model: MainViewModel) {
 }
 
 @Composable
-private fun SessionList(model: MainViewModel) {
+private fun SessionList(model: MainViewModel, client: DaemonClient) {
+    var terminating by remember { mutableStateOf<Session?>(null) }
     var confirmUnpair by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Sessions", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -172,8 +177,11 @@ private fun SessionList(model: MainViewModel) {
         Text("No sessions running.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(sessions.orEmpty(), key = { it.id }) { SessionCard(it) { model.openSessionId = it.id } }
+        items(sessions.orEmpty(), key = { it.id }) { session ->
+            SessionCard(session, onOpen = { model.openSessionId = session.id }, onTerminate = { terminating = session })
+        }
     }
+    terminating?.let { TerminateDialog(it, model, client, onClose = { terminating = null }) }
     if (confirmUnpair) {
         AlertDialog(
             onDismissRequest = { confirmUnpair = false },
@@ -186,7 +194,69 @@ private fun SessionList(model: MainViewModel) {
 }
 
 @Composable
-private fun SessionCard(session: Session, onOpen: () -> Unit) {
+private fun TerminateDialog(session: Session, model: MainViewModel, client: DaemonClient, onClose: () -> Unit) {
+    var busy by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun terminate() {
+        busy = true
+        problem = null
+        scope.launch {
+            try {
+                client.terminate(session.id)
+                model.forget(session.id)
+                onClose()
+            } catch (e: RevokedException) {
+                model.unpair(e.message)
+            } catch (e: RefusedException) {
+                problem = e.message
+            } catch (_: IOException) {
+                problem = "Can't reach Besiege"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text("Terminate this session?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${session.title} · ${session.campaignName} · ${session.hostId}")
+                Text("This stops whatever it is running.")
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            TextButton(::terminate, enabled = !busy) {
+                Text(if (busy) "Terminating…" else "Terminate", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClose, enabled = !busy) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun SessionCard(session: Session, onOpen: () -> Unit, onTerminate: () -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        SessionSummary(session, onOpen, onLongPress = { menuOpen = true })
+        DropdownMenu(menuOpen, { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Terminate", color = MaterialTheme.colorScheme.error) },
+                onClick = {
+                    menuOpen = false
+                    onTerminate()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SessionSummary(session: Session, onOpen: () -> Unit, onLongPress: () -> Unit) {
     val shape = RoundedCornerShape(12.dp)
     val waiting = session.activity == "waiting"
     Column(
@@ -195,7 +265,7 @@ private fun SessionCard(session: Session, onOpen: () -> Unit) {
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(1.dp, if (waiting) Waiting else MaterialTheme.colorScheme.surfaceContainerHigh, shape)
-            .clickable(onClick = onOpen)
+            .combinedClickable(onLongClickLabel = "Session actions", onLongClick = onLongPress, onClick = onOpen)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

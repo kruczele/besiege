@@ -155,6 +155,11 @@ class DaemonClient(private val credentials: Credentials) {
         execute(request("/notifications/$notificationId/ack").post(ByteArray(0).toRequestBody()).build())
     }
 
+    /** Ends the process. The session stays in its campaign on the computer, as exited. */
+    suspend fun terminate(sessionId: Int) {
+        execute(request("/terminals/$sessionId/kill").post(ByteArray(0).toRequestBody()).build())
+    }
+
     fun openTerminal(sessionId: Int, listener: WebSocketListener): WebSocket =
         http.newWebSocket(request("/terminals/$sessionId/stream").build(), listener)
 }
