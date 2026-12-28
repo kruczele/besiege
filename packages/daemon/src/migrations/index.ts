@@ -847,6 +847,14 @@ export const migrations: Migration[] = [
       );
     `,
   },
+  {
+    name: "0049_notifications_source",
+    sql: `
+      -- What a daemon-raised alert is about (e.g. 'fleet:<host>'). session_id
+      -- can't serve: it points at whichever session the alert jumps to.
+      ALTER TABLE notifications ADD COLUMN source TEXT;
+    `,
+  },
 ];
 
 // Seeded as a besiege_only '*' rule, like the orientation rule below — plain

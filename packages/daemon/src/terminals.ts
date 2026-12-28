@@ -433,13 +433,43 @@ export async function reconcileHost(db: Database.Database, hb: Heartbeat, previo
   // Points at a resumed session when there is one, so the inbox's
   // jump-to-session lands somewhere alive.
   const subject = resumedIds.length > 0 ? getRow(db, resumedIds[0])! : died[0];
-  db.prepare(
-    "INSERT INTO notifications (session_id, cwd, message, kind, created_at) VALUES (?, ?, ?, 'fleet', ?)",
-  ).run(
-    subject.agent_session_id ?? `fleet:${hb.hostId}`,
-    subject.cwd,
+  notifyRestart(
+    db,
+    hb.hostId,
+    subject,
     `${hb.hostId} restarted and took ${died.length} session(s) with it — resumed ${resumedIds.length} on ${hb.hostId}.`,
-    new Date().toISOString(),
   );
+}
+
+// A host stuck in a restart loop keeps one open alert that counts, rather
+// than one per restart. Acknowledging it starts the count over.
+function notifyRestart(db: Database.Database, hostId: string, subject: TerminalSessionRow, message: string): void {
+  const source = `fleet:${hostId}`;
+  const now = new Date();
+  db.transaction(() => {
+    const earlier = db
+      .prepare(
+        `SELECT COUNT(*) AS count, MIN(created_at) AS since FROM notifications
+         WHERE source = @source AND id > COALESCE(
+           (SELECT MAX(id) FROM notifications WHERE source = @source AND acknowledged_at IS NOT NULL), 0)`,
+      )
+      .get({ source }) as { count: number; since: string | null };
+    db.prepare(
+      "UPDATE notifications SET superseded_at = ? WHERE source = ? AND acknowledged_at IS NULL AND superseded_at IS NULL",
+    ).run(now.toISOString(), source);
+    const repeats = earlier.since
+      ? ` That's ${earlier.count + 1} restarts in ${formatSpan(now.getTime() - Date.parse(earlier.since))}.`
+      : "";
+    db.prepare(
+      "INSERT INTO notifications (session_id, cwd, message, kind, source, created_at) VALUES (?, ?, ?, 'fleet', ?, ?)",
+    ).run(subject.agent_session_id ?? source, subject.cwd, message + repeats, source, now.toISOString());
+  })();
+}
+
+function formatSpan(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 120) return `${minutes}m`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours}h` : `${Math.round(hours / 24)}d`;
 }
 
