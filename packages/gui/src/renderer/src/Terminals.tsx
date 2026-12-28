@@ -87,7 +87,6 @@ function createCachedTerminal(id: number): CachedTerminal {
   host.className = "terminal-host";
 
   const term = new Terminal({
-    convertEol: true,
     fontSize: 13,
     // The default (courier) lacks block-element glyphs like ▀ ▄ (agy's logo),
     // so they fall back to a font with a different advance and misalign.
