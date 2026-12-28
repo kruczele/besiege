@@ -1481,20 +1481,29 @@ function StepsPanel({
 // A notification only carries the raw BESIEGE_SESSION_ID string of whoever
 // raised it — this resolves that to the terminal session that owns it (if
 // any), so the UI can show something meaningful instead of a bare id, and
-// offer a way to jump straight to it. Cached across notifications, since the
-// same session commonly raises more than one.
+// offer a way to jump straight to it. Re-resolved on a timer: resuming or
+// moving a session gives the same agent session a new terminal row.
 function useSessionLookup(sessionIds: string[]): Record<string, TerminalSession | null> {
   const [cache, setCache] = useState<Record<string, TerminalSession | null>>({});
 
   useEffect(() => {
-    const missing = sessionIds.filter((id) => !(id in cache));
-    for (const id of missing) {
-      window.api.getTerminalByAgentSession(id).then((res) => {
-        setCache((prev) => (id in prev ? prev : { ...prev, [id]: res.ok ? res.result : null }));
-      });
-    }
-    // Re-run only when the *set* of ids changes, not when `cache` fills in —
-    // otherwise every resolved id would immediately re-trigger this effect.
+    let cancelled = false;
+    const load = async () => {
+      const entries = await Promise.all(
+        [...new Set(sessionIds)].map(async (id) => {
+          const res = await window.api.getTerminalByAgentSession(id);
+          return [id, res.ok ? res.result : null] as const;
+        }),
+      );
+      if (!cancelled) setCache(Object.fromEntries(entries));
+    };
+    void load();
+    const timer = setInterval(() => void load(), POLL_GRID);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+    // Keyed on the ids themselves: the array is new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionIds.join(",")]);
 
