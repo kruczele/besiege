@@ -785,7 +785,9 @@ function PrBoard({
   // last sync before merge — e.g. a PR merged while a non-required check was
   // still running stays "CI running" forever otherwise. This board is a
   // triage view of what's still actionable, so terminal PRs don't belong.
-  const active = prs.filter((p) => p.lifecycle !== "merged" && p.lifecycle !== "closed");
+  const active = prs.filter(
+    (p) => p.lifecycle !== "merged" && p.lifecycle !== "closed" && p.lifecycle !== "not-started" && p.githubPrNumber !== null,
+  );
 
   const toggleCell = (key: string) =>
     setCollapsedCells((prev) => {

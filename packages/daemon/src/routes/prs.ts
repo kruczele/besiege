@@ -164,6 +164,7 @@ export function registerPrRoutes(
 
     const now = new Date().toISOString();
     const prNumber = github_pr_number ?? null;
+    const branchName = typeof branch_name === "string" && branch_name.trim() ? branch_name.trim() : null;
     const lifecycle = prNumber ? "open" : "not-started";
 
     // Identity: once a PR has a GitHub number, (repo_id, github_pr_number) is
@@ -203,7 +204,7 @@ export function registerPrRoutes(
              branch_name = COALESCE(?, branch_name),
              lifecycle = CASE WHEN ? != 'not-started' THEN ? ELSE lifecycle END
            WHERE id = ?`,
-        ).run(stepId, prNumber, github_node_id ?? null, branch_name ?? null, lifecycle, lifecycle, existing.id);
+        ).run(stepId, prNumber, github_node_id ?? null, branchName, lifecycle, lifecycle, existing.id);
         return db.prepare("SELECT * FROM prs WHERE id = ?").get(existing.id) as PrRow;
       }
 
@@ -212,7 +213,7 @@ export function registerPrRoutes(
           `INSERT INTO prs (step_id, repo_id, github_pr_number, github_node_id, branch_name, lifecycle, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(stepId, repo_id, prNumber, github_node_id ?? null, branch_name ?? null, lifecycle, now);
+        .run(stepId, repo_id, prNumber, github_node_id ?? null, branchName, lifecycle, now);
       return db.prepare("SELECT * FROM prs WHERE id = ?").get(info.lastInsertRowid) as PrRow;
     })();
 
@@ -245,6 +246,13 @@ export function registerPrRoutes(
           // Best-effort — GitHub unreachable/rate-limited; next registration
           // or manual /prs/:id/sync call will retry.
         }
+      }
+    } else if (row.github_pr_number && !row.branch_name && syncPrFn) {
+      try {
+        await syncPrFn(db, row.id);
+        row = db.prepare("SELECT * FROM prs WHERE id = ?").get(row.id) as PrRow;
+      } catch {
+        // Best-effort — next sync will retry.
       }
     }
 
