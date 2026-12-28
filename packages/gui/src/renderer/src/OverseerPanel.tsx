@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ChevronRight, Maximize2, Minimize2, Send } from "lucide-react";
+import { ChevronRight, MessageSquareX, Send } from "lucide-react";
 import type { OverseerMessage, OverseerNeed, OverseerPanelData } from "../../shared/types.js";
+import { readStored, writeStored } from "./storage.js";
 import { Collapse } from "./ui.js";
 
 const POLL_MS = 3000;
@@ -9,6 +10,7 @@ const STALE_MS = 2 * 60_000;
 const HOUR_MS = 3_600_000;
 // Long enough for Overseer to restart without the panel giving way to the inbox.
 const RECONNECT_MS = 15_000;
+const CLOSED_UP_TO_KEY = "besiege.overseer.closedUpTo";
 
 interface Draft {
   text: string;
@@ -196,17 +198,15 @@ function Message({ message, onRetry }: { message: OverseerMessage; onRetry: (() 
 export function OverseerPanel({
   overseer,
   visible,
-  expanded,
-  onToggleExpanded,
-  focusSignal,
+  focusRequested,
+  onFocused,
   onJump,
 }: {
   overseer: Overseer;
   visible: boolean;
-  expanded: boolean;
-  onToggleExpanded: () => void;
-  // Changes when the rail icon asks for the input to be focused.
-  focusSignal: number;
+  // Set when the rail icon asks for the input to be focused.
+  focusRequested: boolean;
+  onFocused: () => void;
   onJump: (campaignId: number, terminalId: number) => void;
 }) {
   const { act } = overseer;
@@ -226,7 +226,16 @@ export function OverseerPanel({
   const atBottom = useRef(true);
 
   const firstRecent = data.messages[0]?.id ?? Infinity;
-  const messages = [...older.filter((m) => m.id < firstRecent), ...data.messages];
+  const allMessages = [...older.filter((m) => m.id < firstRecent), ...data.messages];
+  // Overseer keeps one endless conversation, so closing it only hides what has
+  // been said so far, on this device.
+  const [closedUpTo, setClosedUpTo] = useState(() => Number(readStored(CLOSED_UP_TO_KEY)) || 0);
+  const messages = allMessages.filter((m) => m.id > closedUpTo);
+  const closeUpTo = (id: number) => {
+    atBottom.current = true;
+    setClosedUpTo(id);
+    writeStored(CLOSED_UP_TO_KEY, String(id));
+  };
   const needs = openNeeds(data);
   const snoozed = data.needs.filter(isSnoozed);
   const last = data.messages.at(-1);
@@ -241,11 +250,13 @@ export function OverseerPanel({
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && visible && atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [last?.id, last?.status, visible, expanded]);
+  }, [last?.id, last?.status, visible, closedUpTo]);
 
   useEffect(() => {
-    if (visible && focusSignal > 0) input.current?.focus();
-  }, [focusSignal, visible]);
+    if (!visible || !focusRequested) return;
+    input.current?.focus();
+    onFocused();
+  }, [focusRequested, onFocused, visible]);
 
   const lastSettled = data.messages.filter((m) => m.status !== "pending").at(-1)?.id;
   useEffect(() => {
@@ -304,7 +315,7 @@ export function OverseerPanel({
   );
 
   return (
-    <section className={`overseer ${expanded ? "expanded" : ""}`} aria-label="Overseer">
+    <section className={`overseer ${messages.length === 0 ? "no-chat" : ""}`} aria-label="Overseer">
       <header className="overseer-header">
         <h2>Overseer</h2>
         {overseer.error ? (
@@ -320,11 +331,12 @@ export function OverseerPanel({
         )}
         <button
           className="sidebar-toggle"
-          aria-label={expanded ? "Shrink Overseer" : "Expand Overseer"}
-          title={expanded ? "Shrink" : "Expand"}
-          onClick={onToggleExpanded}
+          aria-label="Close conversation"
+          title="Close conversation (hides it on this device)"
+          disabled={!last || messages.length === 0 || last.status === "pending"}
+          onClick={() => last && closeUpTo(last.id)}
         >
-          {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          <MessageSquareX size={14} />
         </button>
       </header>
       {data.needs.length > 0 && (
@@ -350,10 +362,17 @@ export function OverseerPanel({
           atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
         }}
       >
-        {!noOlder && data.messages.length >= 50 && (
-          <button className="snoozed-toggle" onClick={() => void loadOlder()}>
-            Earlier messages
+        {messages.length < allMessages.length ? (
+          <button className="snoozed-toggle" onClick={() => closeUpTo(0)}>
+            Show closed conversation
           </button>
+        ) : (
+          !noOlder &&
+          data.messages.length >= 50 && (
+            <button className="snoozed-toggle" onClick={() => void loadOlder()}>
+              Earlier messages
+            </button>
+          )
         )}
         {messages.map((m, i) => {
           const question = messages.slice(0, i).filter((q) => q.role === "user").at(-1);

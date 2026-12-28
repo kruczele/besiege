@@ -382,6 +382,11 @@ kbd {
   cursor: pointer;
 }
 
+.sidebar-toggle:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
 .sidebar-toggle:hover {
   background: var(--surface-active);
   color: var(--text);
@@ -427,6 +432,7 @@ kbd {
 
 .tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.2rem;
   margin-bottom: 0.75rem;
   padding: 0.2rem;
@@ -435,7 +441,20 @@ kbd {
 }
 
 .tabs button {
-  flex: 1;
+  flex: 1 0 auto;
+}
+
+.tab-badge {
+  min-width: 0.95rem;
+  box-sizing: border-box;
+  padding: 0 0.2rem;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 0.95rem;
+  text-align: center;
 }
 
 .tab-helptext {
@@ -732,6 +751,10 @@ kbd {
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.tabs button {
+  padding-inline: 0.4rem;
 }
 
 .tabs button:hover,
@@ -2881,18 +2904,10 @@ img.campaign-icon {
 }
 
 .overseer {
-  flex: 0 0 50%;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  min-height: 0;
-  padding-top: 0.6rem;
-  margin-top: 0.75rem;
-  border-top: 1px solid var(--border);
-}
-
-.overseer.expanded {
-  flex: 1;
+  height: 100%;
 }
 
 .overseer-header {
@@ -2916,6 +2931,14 @@ img.campaign-icon {
   flex: 0 1 auto;
   max-height: 45%;
   overflow-y: auto;
+}
+
+.overseer.no-chat .overseer-needs {
+  max-height: none;
+}
+
+.overseer.no-chat .chat-log {
+  min-height: 1.75rem;
 }
 
 .need-list {
