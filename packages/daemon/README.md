@@ -279,8 +279,8 @@ after connecting.
 
 `/overseer/*` is passed through to Overseer's socket on the control plane
 (`$OVERSEER_HOME/overseer.sock`, default `~/.overseer`), so the GUI reaches it
-from any machine. Without Overseer it answers 503 and the GUI shows the plain
-inbox.
+from any machine. It has its own tab in the GUI's sidebar. Without Overseer it
+answers 503, the tab says so, and every alert goes to the plain inbox.
 
 ## Wiring Claude Code hooks
 

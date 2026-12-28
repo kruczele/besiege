@@ -50,6 +50,7 @@ import { GalleryChip } from "./Gallery.js";
 import { LinkOverlay } from "./LinkOverlay.js";
 import { notificationIdOf, openNeeds, OverseerPanel, useOverseer } from "./OverseerPanel.js";
 import { mostUrgent, sessionTitle, useActivityById, useSessionOverview } from "./sessions.js";
+import { readStored, writeStored } from "./storage.js";
 import { TerminalsMain } from "./Terminals.js";
 import { Phones } from "./Phones.js";
 import { ActivityDot, CampaignIcon, Collapse, EmptyState } from "./ui.js";
@@ -58,15 +59,17 @@ import favicon from "../../web/client/public/favicon.png";
 const POLL_FAST = 3000;
 const POLL_GRID = 5000;
 
-type Tab = "campaigns" | "live" | "rules";
+type Tab = "campaigns" | "live" | "rules" | "overseer";
+const TABS: Tab[] = ["campaigns", "live", "rules", "overseer"];
 
 // Display labels only — internal tab/component names are unchanged so this
 // is a pure cosmetic rename, not a functional split.
-const TAB_LABEL: Record<Tab, string> = { campaigns: "Campaigns", live: "Fleet", rules: "Edicts" };
+const TAB_LABEL: Record<Tab, string> = { campaigns: "Campaigns", live: "Fleet", rules: "Edicts", overseer: "Overseer" };
 const TAB_HELPTEXT: Record<Tab, string> = {
   campaigns: "Coordinate multi-repo initiatives and track their progress from start to finish.",
   live: "See each machine's agents and the services it shares with the rest of the fleet.",
   rules: "Define standing rules and context that guide your agents.",
+  overseer: "See what needs you across every campaign, and ask Overseer about it.",
 };
 
 export function App({ chrome = true }: { chrome?: boolean } = {}) {
@@ -163,8 +166,8 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
   const alerts = inbox.notifications.filter((n) => !listed.has(n.id));
   const waiting = openNeeds(overseer.data).length;
   const unread = overseer.data?.unread ?? 0;
-  const [overseerExpanded, setOverseerExpanded] = useState(false);
-  const [focusOverseer, setFocusOverseer] = useState(0);
+  const [focusOverseer, setFocusOverseer] = useState(false);
+  const overseerFocused = useCallback(() => setFocusOverseer(false), []);
   const inboxRef = useRef<HTMLDivElement>(null);
   const [showInbox, setShowInbox] = useState(0);
   useEffect(() => {
@@ -228,7 +231,6 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               count={otherAlerts}
               onClick={() => {
                 sidebar.toggle();
-                setOverseerExpanded(false);
                 setShowInbox((n) => n + 1);
               }}
             >
@@ -240,7 +242,8 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               off={!overseer.data}
               onClick={() => {
                 sidebar.toggle();
-                setFocusOverseer((n) => n + 1);
+                setTab("overseer");
+                setFocusOverseer(true);
               }}
             >
               <Eye size={16} />
@@ -283,15 +286,20 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
             </button>
           </div>
           <nav className="tabs">
-            {(["campaigns", "live", "rules"] as Tab[]).map((t) => (
+            {TABS.map((t) => (
               <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>
                 {TAB_LABEL[t]}
+                {t === "overseer" && waiting + unread > 0 && (
+                  <span className="tab-badge" title={`${waiting} need${waiting === 1 ? "s" : ""} you, ${unread} unread`}>
+                    {waiting + unread > 99 ? "99+" : waiting + unread}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
           {/* Pinned above .sidebar-content (not inside it) so switching
               campaigns never requires scrolling back up first. */}
-          {tab !== "rules" && campaigns.length > 0 && (
+          {(tab === "campaigns" || tab === "live") && campaigns.length > 0 && (
             <div className="campaign-tabs-pinned">
               <CampaignPicker
                 campaigns={campaigns}
@@ -301,7 +309,7 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               />
             </div>
           )}
-          <div className="sidebar-content" hidden={overseerExpanded && overseer.data !== null}>
+          <div className="sidebar-content">
             {tab === "campaigns" && (
               <CampaignsPanel
                 activeCampaignId={activeCampaignId}
@@ -320,6 +328,18 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               />
             )}
             {tab === "rules" && <RulesPanel />}
+            {tab === "overseer" &&
+              (overseer.data ? (
+                <OverseerPanel
+                  overseer={overseer}
+                  visible={!sidebar.collapsed}
+                  focusRequested={focusOverseer}
+                  onFocused={overseerFocused}
+                  onJump={jumpToSession}
+                />
+              ) : (
+                <p className="empty-hint">{overseer.error ? `${overseer.error}.` : "Loading…"}</p>
+              ))}
           </div>
           {(alerts.length > 0 || !overseer.data) && (
             <InboxPanel
@@ -329,17 +349,6 @@ export function App({ chrome = true }: { chrome?: boolean } = {}) {
               onAck={inbox.ack}
               onJump={jumpToSession}
               titles={titles}
-              hint={overseer.data ? null : overseer.error}
-            />
-          )}
-          {overseer.data && (
-            <OverseerPanel
-              overseer={overseer}
-              visible={!sidebar.collapsed}
-              expanded={overseerExpanded}
-              onToggleExpanded={() => setOverseerExpanded((e) => !e)}
-              focusSignal={focusOverseer}
-              onJump={jumpToSession}
             />
           )}
           <div className="sidebar-footer">
@@ -431,22 +440,6 @@ const SIDEBAR_KEY_STEP = 16;
 
 const clampSidebarWidth = (w: number) =>
   Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(w)));
-
-function readStored(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeStored(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Persistence is a convenience; a blocked store must not break the layout.
-  }
-}
 
 function useSidebarLayout() {
   const [width, setWidth] = useState(() => {
@@ -2110,7 +2103,8 @@ function useInbox(activeSessionId: number | null) {
 
 // Always visible below whichever sidebar tab is active — not a tab itself,
 // so it can't be navigated away from and forgotten about. With Overseer
-// running it only holds what Overseer doesn't list.
+// running it only holds what Overseer doesn't list; the badge on Overseer's
+// tab counts the rest.
 function InboxPanel({
   ref,
   title,
@@ -2118,7 +2112,6 @@ function InboxPanel({
   onAck,
   onJump,
   titles,
-  hint,
 }: {
   ref: React.Ref<HTMLDivElement>;
   title: string;
@@ -2126,13 +2119,11 @@ function InboxPanel({
   onAck: (id: number) => void;
   onJump: (campaignId: number, terminalId: number) => void;
   titles: Record<number, string>;
-  hint: string | null;
 }) {
   const sessions = useSessionLookup(notifications.map((n) => n.sessionId));
   return (
     <div className="inbox-section" ref={ref}>
       <h2>{title}</h2>
-      {hint && <p className="empty-hint">{hint}.</p>}
       {notifications.length === 0 ? (
         <p className="empty-hint">Nothing waiting on you.</p>
       ) : (
