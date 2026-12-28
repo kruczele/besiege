@@ -34,7 +34,7 @@ await Promise.all([
 ]).catch(() => {});
 
 const container = document.getElementById("terminal");
-const term = new Terminal({ convertEol: true, fontSize: 12, fontFamily: '"JetBrains Mono", monospace', theme });
+const term = new Terminal({ fontSize: 12, fontFamily: '"JetBrains Mono", monospace', theme });
 const fit = new FitAddon();
 term.loadAddon(fit);
 term.open(container);
