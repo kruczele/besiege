@@ -85,7 +85,7 @@ Besiege treats every machine you can reach as one pool of compute. Start work an
 
 One always-on daemon is the **control plane**. It holds the registry of every session, the inbox and the scheduler. Every other machine runs its own daemon as a **host**, owning its PTYs and heartbeating load, memory and per-process RSS/CPU to the control plane every 5 seconds.
 
-- **Placement.** A new session runs on the machine you started it from. If that machine is out of capacity, the scheduler walks `origin → pool → wake → last_resort`, using each agent's measured memory history to estimate what a session will cost. Placement lives in one `fleet.yaml` on the control plane.
+- **Placement.** A new session runs on the machine you started it from. If that machine is out of capacity, the scheduler walks `origin → pool → wake → last_resort`, using each agent's measured memory history to estimate what a session will cost. Memory is a hard limit; a machine that is only short on CPU still takes the session when nothing else can. Placement lives in one `fleet.yaml` on the control plane.
 - **Wake.** A sleeping host is woken with Wake-on-LAN, or any command run through a machine on its network, and gets the session once it heartbeats in.
 - **Attach from anywhere.** Clients only ever talk to their own machine's Unix socket; a dispatcher forwards to the control plane while it's up and falls back to the local DB while it isn't. Terminal streams are proxied to whichever host runs the session.
 - **Self-healing.** If a host crashes, the control plane resumes its agent sessions on the same host and posts to the inbox. Orphaned PTYs are reaped.

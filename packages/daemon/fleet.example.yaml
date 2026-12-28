@@ -5,6 +5,8 @@ placement:
   # Tried in this order until one yields a host.
   order: [origin, pool, wake, last_resort]
   # Max projected use per host, with the new session's estimated cost added.
+  # memory is a hard limit. A host over cpu is only used when nothing else in
+  # the order can take the session.
   limits: { memory: 0.80, cpu: 0.80 }
   # Cost assumed for an agent session until its adapter has history.
   default_cost: { memory: 4GiB, cpu: 1 }

@@ -175,15 +175,15 @@ function fit(
   id: string,
   cost: { memoryBytes: number; cpu: number },
   config: FleetConfig,
-): { ok: boolean; headroom: number; summary: string } {
+): { ok: boolean; memoryOk: boolean; headroom: number; summary: string } {
   const stats = statsFor(db, id);
-  if (!stats) return { ok: false, headroom: -Infinity, summary: "no stats" };
+  if (!stats) return { ok: false, memoryOk: false, headroom: -Infinity, summary: "no stats" };
   const r = reserved(id);
   const memFrac = (stats.memTotalBytes - stats.memAvailableBytes + r.memoryBytes + cost.memoryBytes) / stats.memTotalBytes;
   const cpuFrac = (stats.load1 + r.cpu + cost.cpu) / stats.cpus;
   const headroom = Math.min(config.limits.memory - memFrac, config.limits.cpu - cpuFrac);
   const summary = `mem ${Math.round(memFrac * 100)}%, cpu ${Math.round(cpuFrac * 100)}% with this session`;
-  return { ok: headroom >= 0, headroom, summary };
+  return { ok: headroom >= 0, memoryOk: memFrac <= config.limits.memory, headroom, summary };
 }
 
 function activeCount(db: Database.Database, id: string): number {
@@ -266,6 +266,9 @@ export async function choosePlacement(
 
   const cost = estimateCost(db, req.adapterName, config);
   const tried: string[] = [];
+  // Hosts the order considered and turned down. Load is bursty, so one that
+  // only lacks CPU still beats refusing the session.
+  const passedOver = new Set<string>();
 
   for (const step of config.order) {
     if (step === "origin") {
@@ -279,6 +282,7 @@ export async function choosePlacement(
         return placementOn(id, hc, "origin", false);
       }
       tried.push(`${id} (${f.summary})`);
+      passedOver.add(id);
     }
 
     if (step === "pool") {
@@ -287,7 +291,11 @@ export async function choosePlacement(
         .map((id) => ({ id, hc: hostConfig(config, id) }))
         .filter(({ id, hc }) => hc.pool && hasTags(hc, req.requires) && isOnline(id, config))
         .map((c) => ({ ...c, fit: fit(db, c.id, cost, config) }));
-      for (const c of candidates) if (!c.fit.ok) tried.push(`${c.id} (${c.fit.summary})`);
+      for (const c of candidates) {
+        if (c.fit.ok) continue;
+        tried.push(`${c.id} (${c.fit.summary})`);
+        passedOver.add(c.id);
+      }
       const best = candidates.filter((c) => c.fit.ok).sort((a, b) => b.fit.headroom - a.fit.headroom)[0];
       if (best) {
         reserve(best.id, cost);
@@ -319,6 +327,7 @@ export async function choosePlacement(
         }
         await new Promise((resolve) => setTimeout(resolve, 1000));
       }
+      for (const c of woken) passedOver.add(c.id);
       tried.push(...woken.map((c) => `${c.id} (didn't wake within ${Math.round(config.wakeTimeoutMs / 1000)}s)`));
     }
 
@@ -335,6 +344,16 @@ export async function choosePlacement(
         return placementOn(id, hc, "last resort", true);
       }
     }
+  }
+
+  const busy = [...passedOver]
+    .filter((id) => isOnline(id, config))
+    .map((id) => ({ id, fit: fit(db, id, cost, config) }))
+    .filter((c) => c.fit.memoryOk)
+    .sort((a, b) => b.fit.headroom - a.fit.headroom)[0];
+  if (busy) {
+    reserve(busy.id, cost);
+    return placementOn(busy.id, hostConfig(config, busy.id), "cpu busy", false);
   }
 
   throw new PlacementError(
