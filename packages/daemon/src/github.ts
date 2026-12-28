@@ -280,7 +280,7 @@ async function syncPrRows(db: Database.Database, prs: PrRow[]): Promise<void> {
 
   const update = db.prepare(
     `UPDATE prs SET lifecycle = ?, ci_status = ?, ci_check_name = ?,
-     review_state = ?, branch_name = ?, synced_at = ?
+     review_state = ?, branch_name = COALESCE(?, branch_name), synced_at = ?
      WHERE id = ?`,
   );
 

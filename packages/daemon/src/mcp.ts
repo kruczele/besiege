@@ -314,12 +314,11 @@ const TOOLS = [
               branchName: {
                 type: "string",
                 description:
-                  "The PR's head branch, if you know it (you usually do — you're the one who pushed it). " +
-                  "Pass it here instead of leaving the daemon to discover it via a GitHub API round-trip, " +
-                  "which needs a token and network access and won't happen at all if either is unavailable.",
+                  "The PR's head branch name (required, non-empty — e.g. from `git branch --show-current`). " +
+                  "The campaign board groups PRs by branch, so omitting it breaks PR tracking.",
               },
             },
-            required: ["repo", "githubPrNumber"],
+            required: ["repo", "githubPrNumber", "branchName"],
           },
         },
         campaign: CAMPAIGN_PROPERTY,
@@ -600,8 +599,11 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
             githubNodeId?: string;
             branchName?: string;
           };
-          if (!entry.repo || !entry.githubPrNumber) {
-            throw new Error(`invalid entry: ${JSON.stringify(raw)}`);
+          const branchName = typeof entry.branchName === "string" ? entry.branchName.trim() : "";
+          if (!entry.repo || !entry.githubPrNumber || !branchName) {
+            throw new Error(
+              `invalid entry (repo, githubPrNumber, and non-empty branchName are required): ${JSON.stringify(raw)}`,
+            );
           }
           const prId = await resolvePrId(
             campaign,
@@ -610,7 +612,7 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
             entry.githubPrNumber,
             entry.githubNodeId,
             REGISTER_PR_TIMEOUT_MS,
-            entry.branchName,
+            branchName,
           );
           return `${entry.repo}${entry.step ? ` (${entry.step})` : ""} -> PR #${entry.githubPrNumber}, pr id ${prId}`;
         });
