@@ -7,7 +7,9 @@
 // Configured per-session via each agent_adapter's mcp_config_flag
 // (terminals.ts) or, for `besiege dispatch`, the CLI's own --mcp-config flag.
 import { join } from "node:path";
+import { hostname } from "node:os";
 import { addToGallery, galleryDir, gallerySlug } from "./gallery.js";
+import { autoTagPlan, buildProjectMap, detectProject, PLAN_STATUSES } from "./plans.js";
 import { randomUUID } from "node:crypto";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -522,6 +524,52 @@ const TOOLS = [
       required: ["slug"],
     },
   },
+  {
+    name: "save_plan",
+    description:
+      "Save an approved plan to Besiege's central control plane store. Automatically tags the plan by project and static functionality map from the current repo.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        title: { type: "string", description: "Short, clear title for the plan" },
+        summary: { type: "string", description: "1-2 sentence summary for quick indexing" },
+        body: { type: "string", description: "Full markdown plan" },
+        status: { type: "string", enum: [...PLAN_STATUSES], description: "Default: planned" },
+        slug: { type: "string", description: "Optional slug to update an existing plan" },
+        areas: { type: "array", items: { type: "string" }, description: "Optional extra functional area tags" },
+      },
+      required: ["title", "summary", "body"],
+    },
+  },
+  {
+    name: "update_plan",
+    description:
+      "Update a plan's status and/or append a progress note (when finishing a milestone, hitting a blocker, completing, or stopping with work remaining).",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        slug: { type: "string", description: "Plan slug or numeric id" },
+        status: { type: "string", enum: [...PLAN_STATUSES] },
+        note: { type: "string", description: "Brief progress update to append" },
+        summary: { type: "string", description: "Optional updated 1-2 sentence summary" },
+        body: { type: "string", description: "Optional updated full plan markdown" },
+      },
+      required: ["slug"],
+    },
+  },
+  {
+    name: "list_plans",
+    description: "List saved plans (lightweight index without full bodies), optionally filtered by project, area, status, or query.",
+    inputSchema: {
+      type: "object" as const,
+      properties: {
+        project: { type: "string" },
+        area: { type: "string" },
+        status: { type: "string", description: "Single status or comma-separated list (e.g. planned,in_progress,blocked)" },
+        q: { type: "string" },
+      },
+    },
+  },
 ];
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
@@ -723,6 +771,84 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         if (!slug) throw new Error("slug is required");
         const text = await getJson<string>(`/tasks/${encodeURIComponent(slug)}/content`);
         return { content: [{ type: "text", text }] };
+      }
+
+      case "save_plan": {
+        const { title, summary, body, status, slug, areas } = (args ?? {}) as {
+          title?: string;
+          summary?: string;
+          body?: string;
+          status?: string;
+          slug?: string;
+          areas?: string[];
+        };
+        if (!title?.trim() || !summary?.trim() || !body?.trim()) {
+          throw new Error("title, summary, and body are required");
+        }
+        const cwd = process.cwd();
+        const project = detectProject(cwd);
+        const autoAreas = autoTagPlan(buildProjectMap(cwd, project), `${title}\n${summary}\n${body}`);
+        const mergedAreas = [...new Set([...(areas ?? []).map((x) => x.trim().toLowerCase()).filter(Boolean), ...autoAreas])];
+        const saved = await postJson<{ slug: string; project: string; areas: string[]; status: string }>("/plans", {
+          slug,
+          project,
+          cwd,
+          title,
+          summary,
+          body,
+          status,
+          areas: mergedAreas,
+          campaignId: ENV_CAMPAIGN_ID ? Number(ENV_CAMPAIGN_ID) : null,
+          sessionId: SESSION_ID,
+          hostId: hostname(),
+        });
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Saved plan '${saved.slug}' (${saved.status}, project: ${saved.project}, areas: ${saved.areas.join(", ") || "none"}).`,
+            },
+          ],
+        };
+      }
+
+      case "update_plan": {
+        const { slug, status, note, summary, body } = (args ?? {}) as {
+          slug?: string;
+          status?: string;
+          note?: string;
+          summary?: string;
+          body?: string;
+        };
+        if (!slug?.trim()) throw new Error("slug is required");
+        const updated = await patchJson<{ slug: string; status: string; progress: unknown[] }>(
+          `/plans/${encodeURIComponent(slug.trim())}`,
+          {
+            status,
+            note,
+            summary,
+            body,
+            sessionId: SESSION_ID,
+            cwd: process.cwd(),
+          },
+        );
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Updated plan '${updated.slug}' (${updated.status}, ${updated.progress.length} progress entries).`,
+            },
+          ],
+        };
+      }
+
+      case "list_plans": {
+        const qs = new URLSearchParams();
+        for (const k of ["project", "area", "status", "q"] as const) {
+          if (a[k]) qs.set(k, a[k]);
+        }
+        const path = qs.size ? `/plans?${qs.toString()}` : "/plans";
+        return { content: [{ type: "text", text: JSON.stringify(await getJson(path), null, 2) }] };
       }
 
       case "complete_task": {
