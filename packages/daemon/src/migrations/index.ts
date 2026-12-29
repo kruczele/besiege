@@ -855,7 +855,44 @@ export const migrations: Migration[] = [
       ALTER TABLE notifications ADD COLUMN source TEXT;
     `,
   },
+  {
+    name: "0050_plans",
+    sql: `
+      -- Central store of approved plans and progress updates saved by agents
+      -- across all devices, auto-tagged by project and static functionality map.
+      CREATE TABLE plans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug TEXT NOT NULL UNIQUE,
+        project TEXT NOT NULL,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        body TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'planned',
+        areas TEXT NOT NULL DEFAULT '[]',
+        progress TEXT NOT NULL DEFAULT '[]',
+        campaign_id INTEGER,
+        session_id TEXT,
+        host_id TEXT,
+        cwd TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_plans_project_status ON plans (project, status);
+      CREATE INDEX idx_plans_updated ON plans (updated_at);
+    `,
+    after: (db) => {
+      db.prepare(
+        "INSERT INTO config_rules (pattern, context, besiege_only, created_at) VALUES ('*', ?, 1, ?)",
+      ).run(PLAN_RULE, new Date().toISOString());
+    },
+  },
 ];
+
+// Seeded as a besiege_only '*' rule so agents routinely save approved plans
+// and progress updates to the central daemon without needing Overseer.
+const PLAN_RULE = `When the user approves a plan for a non-trivial piece of work, call the besiege MCP tool save_plan with a concise title, a 1-2 sentence summary, and the full plan body (status "planned" or "in_progress"). As you make meaningful progress, hit a blocker, finish, or stop with work remaining, call update_plan with the slug, updated status, and a brief progress note. Besiege automatically tags plans by project and functional area so they can be found later without reading every file.
+
+This rule was seeded by Besiege and applies in every Besiege session. Edit or delete it from the Edicts tab if it stops being accurate.`;
 
 // Seeded as a besiege_only '*' rule, like the orientation rule below — plain
 // data in the Edicts tab, editable or deletable by the user.
