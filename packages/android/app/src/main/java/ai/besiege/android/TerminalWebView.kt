@@ -2,6 +2,8 @@ package ai.besiege.android
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
@@ -110,6 +112,15 @@ class TerminalWebView(
         @JavascriptInterface
         fun resize(cols: Int, rows: Int) {
             fromPage { onResize(cols, rows) }
+        }
+
+        @JavascriptInterface
+        fun openLink(url: String) {
+            fromPage {
+                val uri = Uri.parse(url)
+                if (uri.scheme != "http" && uri.scheme != "https") return@fromPage
+                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            }
         }
 
         private fun fromPage(block: () -> Unit) {

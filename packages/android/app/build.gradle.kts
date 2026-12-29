@@ -62,6 +62,7 @@ val copyXterm = tasks.register<CopyXterm>("copyXterm") {
         modules.file("@xterm/xterm/lib/xterm.mjs"),
         modules.file("@xterm/xterm/css/xterm.css"),
         modules.file("@xterm/addon-fit/lib/addon-fit.mjs"),
+        modules.file("@xterm/addon-web-links/lib/addon-web-links.mjs"),
         modules.file("@xterm/addon-webgl/lib/addon-webgl.mjs"),
         modules.file("jetbrains-mono/fonts/webfonts/JetBrainsMono-Regular.woff2"),
         modules.file("jetbrains-mono/fonts/webfonts/JetBrainsMono-Bold.woff2"),
