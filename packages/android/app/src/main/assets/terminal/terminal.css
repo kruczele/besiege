@@ -21,3 +21,37 @@ body {
   height: 100%;
   touch-action: none;
 }
+
+.link-overlay {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(34rem, calc(100vw - 16px));
+  padding: 0.5rem 0.7rem;
+  background: #25292b;
+  border: 1px solid #e86432;
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgba(242, 239, 232, 0.05), 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: rgba(242, 239, 232, 0.6);
+  font-family: system-ui, sans-serif;
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-overlay svg {
+  flex-shrink: 0;
+  color: #e86432;
+}
+
+.link-overlay strong {
+  color: #f2efe8;
+}
+
+.link-overlay-url {
+  max-height: 6rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
