@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ExternalLink } from "lucide-react";
+import { Copy, ExternalLink } from "lucide-react";
 
 interface Target {
   url: URL;
@@ -22,7 +22,7 @@ export function askToOpenLink(event: MouseEvent, uri: string) {
 // the real address, which a terminal hyperlink's text can hide.
 export function LinkOverlay() {
   const [target, setTarget] = useState<Target | null>(null);
-  const ref = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     show = setTarget;
@@ -71,21 +71,38 @@ export function LinkOverlay() {
   const rest = url.href.slice(url.href.indexOf(url.host) + url.host.length);
 
   return (
-    <button
+    <div
       ref={ref}
       className="link-overlay"
       // Keeps focus in the terminal.
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => {
-        setTarget(null);
-        void window.api.openExternal(url.href);
-      }}
     >
-      <ExternalLink size={14} />
-      <span className="link-overlay-url">
-        Open <strong>{url.host}</strong>
-        {rest !== "/" && rest}
-      </span>
-    </button>
+      <button
+        type="button"
+        className="link-overlay-open"
+        onClick={() => {
+          setTarget(null);
+          void window.api.openExternal(url.href);
+        }}
+      >
+        <ExternalLink size={14} />
+        <span className="link-overlay-url">
+          Open <strong>{url.host}</strong>
+          {rest !== "/" && rest}
+        </span>
+      </button>
+      <button
+        type="button"
+        className="link-overlay-copy"
+        title="Copy link"
+        aria-label="Copy link"
+        onClick={() => {
+          setTarget(null);
+          void navigator.clipboard.writeText(url.href).catch(() => {});
+        }}
+      >
+        <Copy size={14} />
+      </button>
+    </div>
   );
 }

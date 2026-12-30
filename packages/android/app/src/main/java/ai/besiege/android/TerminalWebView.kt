@@ -1,6 +1,8 @@
 package ai.besiege.android
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -120,6 +122,16 @@ class TerminalWebView(
                 val uri = Uri.parse(url)
                 if (uri.scheme != "http" && uri.scheme != "https") return@fromPage
                 runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+            }
+        }
+
+        @JavascriptInterface
+        fun copyLink(url: String) {
+            fromPage {
+                val uri = Uri.parse(url)
+                if (uri.scheme != "http" && uri.scheme != "https") return@fromPage
+                context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("link", url))
             }
         }
 

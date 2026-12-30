@@ -49,24 +49,9 @@ function closeLinkOverlay() {
   }
 }
 
-// Opens under the pointer/tap, so a second tap in the same spot confirms. Shows
-// the real address, which a terminal hyperlink's text can hide.
-function askToOpenLink(event, uri) {
-  const url = URL.canParse(uri) ? new URL(uri) : null;
-  if (url?.protocol !== "http:" && url?.protocol !== "https:") return;
-
-  closeLinkOverlay();
-
-  const btn = document.createElement("button");
-  btn.type = "button";
-  btn.className = "link-overlay";
-  btn.addEventListener("mousedown", (e) => e.preventDefault());
-  btn.addEventListener("click", () => {
-    closeLinkOverlay();
-    besiege.openLink(url.href);
-  });
-
-  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+function createIcon(shapes) {
+  const ns = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(ns, "svg");
   icon.setAttribute("width", "14");
   icon.setAttribute("height", "14");
   icon.setAttribute("viewBox", "0 0 24 24");
@@ -75,16 +60,40 @@ function askToOpenLink(event, uri) {
   icon.setAttribute("stroke-width", "2");
   icon.setAttribute("stroke-linecap", "round");
   icon.setAttribute("stroke-linejoin", "round");
-  for (const d of [
-    "M15 3h6v6",
-    "M10 14 21 3",
-    "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
-  ]) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", d);
-    icon.appendChild(path);
+  for (const [tag, attrs] of shapes) {
+    const el = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    icon.appendChild(el);
   }
-  btn.appendChild(icon);
+  return icon;
+}
+
+// Opens under the pointer/tap, so a second tap in the same spot confirms. Shows
+// the real address, which a terminal hyperlink's text can hide.
+function askToOpenLink(event, uri) {
+  const url = URL.canParse(uri) ? new URL(uri) : null;
+  if (url?.protocol !== "http:" && url?.protocol !== "https:") return;
+
+  closeLinkOverlay();
+
+  const overlay = document.createElement("div");
+  overlay.className = "link-overlay";
+  overlay.addEventListener("mousedown", (e) => e.preventDefault());
+
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "link-overlay-open";
+  openBtn.addEventListener("click", () => {
+    closeLinkOverlay();
+    besiege.openLink(url.href);
+  });
+  openBtn.appendChild(
+    createIcon([
+      ["path", { d: "M15 3h6v6" }],
+      ["path", { d: "M10 14 21 3" }],
+      ["path", { d: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" }],
+    ]),
+  );
 
   const label = document.createElement("span");
   label.className = "link-overlay-url";
@@ -94,18 +103,34 @@ function askToOpenLink(event, uri) {
   label.appendChild(host);
   const rest = url.href.slice(url.href.indexOf(url.host) + url.host.length);
   if (rest !== "/") label.append(rest);
-  btn.appendChild(label);
+  openBtn.appendChild(label);
 
-  document.body.appendChild(btn);
-  linkOverlay = btn;
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "link-overlay-copy";
+  copyBtn.setAttribute("aria-label", "Copy link");
+  copyBtn.addEventListener("click", () => {
+    closeLinkOverlay();
+    besiege.copyLink(url.href);
+  });
+  copyBtn.appendChild(
+    createIcon([
+      ["rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }],
+      ["path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" }],
+    ]),
+  );
+
+  overlay.append(openBtn, copyBtn);
+  document.body.appendChild(overlay);
+  linkOverlay = overlay;
 
   const clamp = (center, size, max) =>
     Math.max(EDGE_GAP, Math.min(center - size / 2, max - size - EDGE_GAP));
-  btn.style.left = `${clamp(event.clientX, btn.offsetWidth, window.innerWidth)}px`;
-  btn.style.top = `${clamp(event.clientY, btn.offsetHeight, window.innerHeight)}px`;
+  overlay.style.left = `${clamp(event.clientX, overlay.offsetWidth, window.innerWidth)}px`;
+  overlay.style.top = `${clamp(event.clientY, overlay.offsetHeight, window.innerHeight)}px`;
 
   const onPointerDown = (e) => {
-    if (!btn.contains(e.target)) closeLinkOverlay();
+    if (!overlay.contains(e.target)) closeLinkOverlay();
   };
   const onKeyDown = (e) => {
     if (e.key === "Escape") {

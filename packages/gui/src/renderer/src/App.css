@@ -2526,26 +2526,51 @@ select.terminal-grid-pane-host {
   position: fixed;
   z-index: 90;
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  align-items: stretch;
   max-width: min(34rem, calc(100vw - 16px));
-  padding: 0.5rem 0.7rem;
   background: var(--surface-raised);
   border: 1px solid var(--accent);
   border-radius: var(--radius-md);
   box-shadow: var(--highlight), 0 8px 24px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+.link-overlay-open,
+.link-overlay-copy {
+  background: transparent;
+  border: 0;
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  text-align: left;
   cursor: pointer;
 }
 
-.link-overlay svg {
+.link-overlay-open:hover,
+.link-overlay-copy:hover {
+  background: var(--surface-hover);
+}
+
+.link-overlay-open:active:not(:disabled),
+.link-overlay-copy:active:not(:disabled) {
+  background: var(--surface-active);
+  transform: none;
+}
+
+.link-overlay-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.7rem;
+  text-align: left;
+}
+
+.link-overlay-open svg {
   flex-shrink: 0;
   color: var(--accent);
 }
 
-.link-overlay strong {
+.link-overlay-open strong {
   color: var(--text);
 }
 
@@ -2553,6 +2578,23 @@ select.terminal-grid-pane-host {
   max-height: 6rem;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+.link-overlay-copy {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0.65rem;
+  border-left: 1px solid var(--border);
+}
+
+.link-overlay-copy:hover {
+  color: var(--text);
+}
+
+.link-overlay-copy svg {
+  flex-shrink: 0;
 }
 
 .palette-backdrop {
